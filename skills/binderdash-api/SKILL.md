@@ -159,7 +159,7 @@ Per-method primary score columns and their preferred sort direction:
 | `rfd`       | `pae_interaction`                                                                                  | asc    |
 | `boltzgen`  | `design_to_target_iptm`                                                                            | desc   |
 | `rfd3`      | `iptm`, `pair_pae`, `rf3_ipsae_min`, `rf3_rmsd_target_aligned_binder_rmsd_all` (first available)  | desc   |
-| `rfd4_proteina` | `consensus_z` (only written when the run was refolded with `--refold_with`)                     | desc   |
+| `rfd4_proteina` | `oracle_ppi_iptm_coi` (pipeline column `rfd4_oracle_ppi_iptm_coi`), else `consensus_z` when the oracle column is absent | desc   |
 | `bindcraft2` | `i_pDAE` (absent where a design has no interface contacts; those sort last)                       | desc   |
 
 > **Column name gotcha:** "iptm" is NOT a universal column. The actual JSON key differs by method:
@@ -168,7 +168,7 @@ Per-method primary score columns and their preferred sort direction:
 > - BoltzGen → `design_to_target_iptm` (higher is better, sort descending)
 > - RFD → `pae_interaction` (lower is better, sort ascending)
 > - BindCraft2 → `i_pDAE` (its own ranking metric: distance-masked interface confidence, 0-1, higher is better) and `i_pTM` (higher is better). Note `i_pAE` is the lower-is-better one, and that bare `pLDDT` is the **binder chain's**, not the complex average (`Target_pLDDT` and `Unbound_Binder_pLDDT` are separate columns).
-> - RFD4-Proteina → `oracle_ppi_iptm_coi` (higher is better), merged from the oracle's `of3_`/`af3_inline_metrics.csv` and **rescaled from that file's 0-100 to 0-1**, so it is comparable with the other methods. `_coi` is the chain of interest (the binder). `oracle_ppi_ipae_coi` is the lower-is-better interface PAE, in angstroms. If the run was also refolded with `--refold_with`, the refold engine prefixes its own columns (`boltz_iptm_max`, `chai1_ipsae_max`, …) and `consensus_z` summarises across engines
+> - RFD4-Proteina → `oracle_ppi_iptm_coi` (higher is better). Older runs merge it from the oracle's `of3_`/`af3_inline_metrics.csv`; current runs already have it in `combined_scores.tsv` as `rfd4_oracle_ppi_iptm_coi`, which ingest renames to the same key. Either way it is **rescaled from 0-100 to 0-1**, so it is comparable with the other methods. `_coi` is the chain of interest (the binder). `oracle_ppi_ipae_coi` is the lower-is-better interface PAE, in angstroms. If the run was also refolded with `--refold_with`, the refold engine prefixes its own columns (`boltz_iptm_max`, `chai1_ipsae_max`, …) and `consensus_z` summarises across engines. `consensus_z` is the primary score only when the oracle column is absent.
 >
 > Always check the method first and use the correct column name. Do NOT assume `iptm` exists.
 

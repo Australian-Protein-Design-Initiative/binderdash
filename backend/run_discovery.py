@@ -698,10 +698,11 @@ def update_design_sequence_and_binder_chain(
 
 # --- RFD4-Proteina inline oracle metrics -------------------------------------------
 #
-# ponytail: a stopgap. RFD4-Proteina's combined_scores.tsv currently carries identity and
-# sequence but no scores; the oracle's confidence metrics sit in a sibling CSV named after
-# the refolding oracle. Delete this whole block once the pipeline writes them into
-# combined_scores.tsv itself, which is planned upstream.
+# ponytail: two layouts for the same oracle metrics. Older runs leave them in a sibling
+# CSV named after the refolding oracle. Current nf-binder-design writes them into
+# combined_scores.tsv with an ``rfd4_`` prefix; ``_alias_rfd4_prefixed_inline_metrics``
+# folds that prefix onto the names the sidecar merge produces. The sibling join can go
+# once every run carries the prefixed columns.
 _RFD4_INLINE_METRICS_FILES: Dict[str, str] = {
     "of3_inline_metrics.csv": "of3",  # OpenFold3
     "af3_inline_metrics.csv": "af3",  # AlphaFold3
@@ -737,6 +738,31 @@ _RFD4_INLINE_METRIC_EXCLUDED = (
     "oracle_ppi.refolded_structure_path",
     "oracle_ppi.confidence_json_path",
 )
+# Current nf-binder-design writes those same metrics into combined_scores.tsv itself,
+# prefixed ``rfd4_`` with the dots already flattened. These are the flattened forms of
+# the groups above, so a refolded run (which also carries ``consensus_z``) still ranks
+# on the oracle interface pTM rather than the cross-engine z-score.
+_RFD4_PREFIXED_BARE_PREFIXES = (
+    "oracle_ppi_",
+    "refolded_",
+    "hotspot_obedience_",
+    "amino_acid_composition_",
+)
+_RFD4_PREFIXED_BARE_COLUMNS = (
+    "ppi_pass",
+    "pre_oracle_pass",
+    "ppi_all_metrics_present",
+)
+_RFD4_PREFIXED_BARE_EXCLUDED = (
+    "oracle_ppi_refolded_structure_path",
+    "oracle_ppi_confidence_json_path",
+)
+_RFD4_INLINE_FLAG_BARE = (
+    "ppi_pass",
+    "pre_oracle_pass",
+    "ppi_all_metrics_present",
+    "oracle_ppi_has_clash",
+)
 # The oracle reports these three on 0-100; every other binderdash method reports pTM,
 # ipTM and pLDDT on 0-1. Rescaled on merge so the canonical iptm / ptm / binder_plddt
 # metrics stay comparable across methods and the frontend needs no per-method span.
@@ -766,6 +792,47 @@ def _rfd4_inline_is_percent(column: str) -> bool:
     return any(
         token in _RFD4_INLINE_PERCENT_SUFFIXES for token in metric_name.split("_")
     )
+
+
+def _rfd4_prefixed_inline_bare_name(column: str) -> Optional[str]:
+    """``rfd4_oracle_ppi_iptm_coi`` → ``oracle_ppi_iptm_coi``, or None if it is not an
+    inline metric we keep.
+    """
+    if not column.startswith("rfd4_"):
+        return None
+    bare = column[len("rfd4_") :]
+    if bare in _RFD4_PREFIXED_BARE_EXCLUDED:
+        return None
+    if bare.startswith(_RFD4_PREFIXED_BARE_PREFIXES) or bare in _RFD4_PREFIXED_BARE_COLUMNS:
+        return bare
+    return None
+
+
+def _alias_rfd4_prefixed_inline_metrics(df: pd.DataFrame) -> pd.DataFrame:
+    """Rename pipeline-prefixed inline metrics onto the unprefixed names the sidecar
+    merge and the rest of the app already use, with the same 0-100 → 0-1 rescale and
+    boolean flags. A column the table already has under the unprefixed name wins.
+    """
+    renames: Dict[str, str] = {}
+    for col in df.columns:
+        bare = _rfd4_prefixed_inline_bare_name(str(col))
+        if bare is None or bare in df.columns or bare in renames.values():
+            continue
+        renames[str(col)] = bare
+    if not renames:
+        return df
+    out = df.rename(columns=renames)
+    for bare in renames.values():
+        if bare in _RFD4_INLINE_FLAG_BARE:
+            out[bare] = [
+                None if pd.isna(v) else bool(v)
+                for v in pd.to_numeric(out[bare], errors="coerce")
+            ]
+        elif _rfd4_inline_is_percent(bare):
+            out[bare] = pd.to_numeric(out[bare], errors="coerce") / 100.0
+        else:
+            out[bare] = pd.to_numeric(out[bare], errors="coerce")
+    return out
 
 
 def _merge_rfd4_inline_metrics(df: pd.DataFrame, run_path: Path) -> pd.DataFrame:
@@ -864,6 +931,7 @@ def load_run_table(run_metadata: Dict[str, Any]) -> Optional[pd.DataFrame]:
                     df, run_metadata.get("method", "")
                 )
                 if run_metadata.get("method") == "rfd4_proteina":
+                    df = _alias_rfd4_prefixed_inline_metrics(df)
                     df = _merge_rfd4_inline_metrics(df, path)
                 df["source_path"] = str(path)
                 all_dfs.append(df)

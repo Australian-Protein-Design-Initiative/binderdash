@@ -26,7 +26,7 @@ PLOT_DEFAULT_XY_BY_METHOD: Dict[str, Dict[str, Tuple[str, ...]]] = {
     # names are post-standardisation ("Length") and post-merge.
     "rfd4_proteina": {
         "x": ("oracle_ppi_plddt_coi", "Length"),
-        "y": ("oracle_ppi_iptm_coi", "consensus_z"),
+        "y": ("oracle_ppi_iptm_coi", "rfd4_oracle_ppi_iptm_coi", "consensus_z"),
     },
     "bindcraft2": {
         "x": ("pLDDT", "i_pAE"),

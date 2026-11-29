@@ -264,6 +264,64 @@ def test_rfd4_inline_oracle_metrics_are_merged_per_batch(tmp_path: Path) -> None
     assert not [k for k in b0 if "." in k]
 
 
+def test_rfd4_prefixed_oracle_iptm_outranks_consensus_z(tmp_path: Path) -> None:
+    """A --refold_with run writes the oracle score into combined_scores.tsv as
+    ``rfd4_oracle_ppi_iptm_coi`` and also writes ``consensus_z``. The primary score
+    is the oracle interface pTM, rescaled to 0-1, not the cross-engine z-score.
+    """
+    from backend.run_discovery import compute_primary_score_stats, load_run_table
+
+    run = _make_rfd4_run(tmp_path)
+    (run / "results" / "rfd4_proteina" / "combined_scores.tsv").write_text(
+        "id\tfilename\tsequence\tlength\texample_id\tbatch\tseed\tchain\t"
+        "consensus_z\trfd4_oracle_ppi_iptm_coi\trfd4_oracle_ppi_plddt_coi\t"
+        "rfd4_ppi_pass\trfd4_oracle_ppi_ipae_coi\t"
+        "rfd4_oracle_ppi_refolded_structure_path\n"
+        "cx_b0_cxcr2_0\tcx_b0_cxcr2_0.cif\tALDLEN\t6\tcxcr2_0\t0\t0\tB\t"
+        "0.2\t88.0\t91.6\t1.0\t8.4438\tbatches/batch0/x.cif\n"
+        "cx_b1_cxcr2_0\tcx_b1_cxcr2_0.cif\tSVAYEM\t6\tcxcr2_0\t1\t0\tB\t"
+        "2.5\t9.0\t32.23\t0.0\t29.633\tbatches/batch1/y.cif\n"
+    )
+
+    runs = find_runs_recursive(tmp_path)
+    designs = parse_designs_from_run(runs[0])
+    # 0.88 beats 0.09 even though that design's consensus_z is the lower one.
+    assert [d["design_id"] for d in designs] == ["cx_b0_cxcr2_0", "cx_b1_cxcr2_0"]
+    assert designs[0]["oracle_ppi_iptm_coi"] == pytest.approx(0.88)
+    assert designs[0]["oracle_ppi_plddt_coi"] == pytest.approx(0.916)
+    assert designs[0]["oracle_ppi_ipae_coi"] == pytest.approx(8.4438)
+    assert designs[0]["ppi_pass"] is True
+    assert designs[1]["ppi_pass"] is False
+    assert "rfd4_oracle_ppi_iptm_coi" not in designs[0]
+    assert designs[0]["rfd4_oracle_ppi_refolded_structure_path"] == "batches/batch0/x.cif"
+    assert "oracle_ppi_refolded_structure_path" not in designs[0]
+
+    df = load_run_table(runs[0])
+    stats = compute_primary_score_stats(df, runs[0]["signature"])
+    assert stats is not None
+    assert stats["column"] == "oracle_ppi_iptm_coi"
+    assert stats["max"] == pytest.approx(0.88)
+
+
+def test_rfd4_prefixed_and_sidecar_metrics_are_not_rescaled_twice(tmp_path: Path) -> None:
+    from backend.run_discovery import load_run_table
+
+    run = _make_rfd4_run(tmp_path, inline_metrics=True)
+    header, *rows = (
+        (run / "results" / "rfd4_proteina" / "combined_scores.tsv").read_text().splitlines()
+    )
+    (run / "results" / "rfd4_proteina" / "combined_scores.tsv").write_text(
+        header + "\trfd4_oracle_ppi_iptm_coi\n"
+        + "\n".join(row + "\t88.0" for row in rows if row)
+        + "\n"
+    )
+
+    runs = find_runs_recursive(tmp_path)
+    df = load_run_table(runs[0])
+    assert df is not None
+    assert df["oracle_ppi_iptm_coi"].tolist() == pytest.approx([0.88, 0.88])
+
+
 def test_rfd4_without_inline_metrics_reports_no_primary_score(tmp_path: Path) -> None:
     """A run with neither inline metrics nor a refold has only length/batch/seed, and
     must report no primary score rather than one of those.

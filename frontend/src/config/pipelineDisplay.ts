@@ -530,7 +530,7 @@ export const PRIMARY_SCORE_CHIP_RULES: readonly ChipRule[] = [
     {
         id: 'rfd4_oracle_iptm',
         kind: 'column',
-        columns: ['oracle_ppi_iptm_coi'],
+        columns: ['oracle_ppi_iptm_coi', 'rfd4_oracle_ppi_iptm_coi'],
         tagPalette: 'sky',
     },
     {

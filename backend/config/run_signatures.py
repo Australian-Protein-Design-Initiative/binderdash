@@ -167,14 +167,19 @@ run_folder_signatures: List[Dict[str, Any]] = [
         "params_files": ["results/params.json"],
         "skip_dirs": DEFAULT_SKIP_DIRS,
         "design_id_columns": ["id"],
-        # combined_scores.tsv itself carries only identity and sequence. The interface
-        # score comes from the oracle's sibling metrics table, merged on ingest by
-        # run_discovery._merge_rfd4_inline_metrics: ``oracle_ppi_iptm_coi`` is the
-        # interface pTM for the chain of interest (the binder), rescaled to 0-1.
-        # ``consensus_z`` is the fallback for a run refolded with --refold_with but
-        # with no inline metrics table. Both are 0-1 and higher-is-better, so neither
-        # outranks the other on scale alone.
-        "primary_score_columns": ["oracle_ppi_iptm_coi", "consensus_z"],
+        # The interface score is the oracle's binder-chain ipTM. Older runs leave it in
+        # the sibling metrics CSV (merged by run_discovery._merge_rfd4_inline_metrics);
+        # current nf-binder-design writes it into combined_scores.tsv as
+        # ``rfd4_oracle_ppi_iptm_coi``, which load_run_table aliases onto
+        # ``oracle_ppi_iptm_coi`` and rescales from 0-100 to 0-1. ``consensus_z`` is
+        # only the fallback for a --refold_with run that has no oracle column at all.
+        # A refolded run has both, and the oracle score still wins: consensus_z is a
+        # cross-engine z-score, not a substitute for the interface pTM.
+        "primary_score_columns": [
+            "oracle_ppi_iptm_coi",
+            "rfd4_oracle_ppi_iptm_coi",
+            "consensus_z",
+        ],
         "sort_ascending": False,
         # A run with neither has only length/batch/seed to offer; report no primary
         # score rather than one of those.

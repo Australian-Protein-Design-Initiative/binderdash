@@ -33,3 +33,16 @@
 		Referrer-Policy "strict-origin-when-cross-origin"
 	}
 }
+
+# Reject requests for any other hostname on port 80.
+#
+# The redirect below must stay: defining any port-80 site of our own disables
+# Caddy's automatic HTTP->HTTPS redirect for the whole server. ACME http-01 is
+# unaffected, its handler runs before site routing.
+http://{$DOMAIN:localhost} {
+	redir https://{host}{uri} 308
+}
+
+http:// {
+	abort
+}

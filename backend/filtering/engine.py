@@ -44,7 +44,7 @@ import numpy as np
 import polars as pl
 from Bio import Align
 
-from .metrics import METRIC_ALIASES, resolve_column_map_for_methods
+from .metrics import METRIC_ALIASES, _candidates
 from .schemas import (
     EMPTY_OPERATORS,
     NUMERIC_OPERATORS,
@@ -92,6 +92,11 @@ def _resolve_canonical(
     "applicable" expression (True where this row's method has *any* raw column for the
     metric at all).
 
+    A method may list several raw columns. Each row uses the first of those that is
+    non-null, so an earlier alias that exists on the frame but is empty for this design
+    does not hide a later alias that has a value. A column that is null for some other
+    design in the selection does not drop the metric.
+
     Returns ``None`` when ``column`` isn't canonical, there's no method column, or no
     method in ``df`` has an equivalent for it — callers fall back to treating ``column``
     as a literal raw column name in all of these cases.
@@ -100,18 +105,25 @@ def _resolve_canonical(
         return None
 
     methods = sorted({str(m) for m in df[method_column].unique().to_list()})
-    col_map = resolve_column_map_for_methods(column, methods, df.columns)
-    if not any(col_map.values()):
-        return None
-
+    mapping = METRIC_ALIASES[column]
     value_expr: pl.Expr = pl.lit(None, dtype=pl.Float64)
     applicable_expr: pl.Expr = pl.lit(False)
-    for method, raw_col in col_map.items():
-        if raw_col is None:
+    any_method = False
+    for method in methods:
+        candidates = [c for c in _candidates(mapping.get(method)) if c in df.columns]
+        if not candidates:
             continue
+        any_method = True
         cond = pl.col(method_column).cast(pl.Utf8) == method
-        value_expr = pl.when(cond).then(pl.col(raw_col)).otherwise(value_expr)
+        # strict=False: a missing-score marker such as "NA" becomes null and falls
+        # through to the next alias instead of turning the whole column into text.
+        coalesced = pl.coalesce(
+            [pl.col(c).cast(pl.Float64, strict=False) for c in candidates]
+        )
+        value_expr = pl.when(cond).then(coalesced).otherwise(value_expr)
         applicable_expr = pl.when(cond).then(pl.lit(True)).otherwise(applicable_expr)
+    if not any_method:
+        return None
     return value_expr, applicable_expr
 
 
@@ -298,7 +310,8 @@ def rank_designs(
 
     ``mode="simple"`` sorts lexicographically. Passing more filters comes first, then
     the metrics in list order — the first is the primary key, the next breaks ties.
-    Weights are ignored. Null metric values sort last.
+    Weights are ignored. Null metric values sort last, and a null on some rows does
+    not drop that metric for rows that have a value.
 
     Requires ``num_filters_passed`` to already be present (see ``apply_hard_filters``).
     """

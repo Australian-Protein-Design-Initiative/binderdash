@@ -364,6 +364,114 @@ class TestRankDesigns:
         )
         assert ranked["design_id"].to_list() == ["a", "b"]
 
+    def test_simple_ranking_secondary_orders_rows_that_have_it(self):
+        # The failing design is missing the secondary score. Every design that
+        # passes the filter has it, and they tie on iptm, so binderdash_ranking
+        # (final_rank) must follow plddt. A gap elsewhere in the selection must
+        # not drop the secondary key.
+        df = apply_hard_filters(
+            pl.DataFrame(
+                {
+                    "design_id": ["low", "high", "missing", "mid"],
+                    "iptm": [0.8, 0.8, 0.99, 0.8],
+                    "plddt": [10.0, 90.0, None, 50.0],
+                }
+            ),
+            [FilterSpec(column="plddt", operator=">", threshold=0)],
+        )
+        ranked = rank_designs(
+            df,
+            [
+                RankingMetric(column="iptm", weight=1, higher_is_better=True),
+                RankingMetric(column="plddt", weight=1, higher_is_better=True),
+            ],
+            mode="simple",
+        )
+        passing = ranked.filter(pl.col("pass_filters"))
+        assert passing["design_id"].to_list() == ["high", "mid", "low"]
+        assert passing["final_rank"].to_list() == [1, 2, 3]
+        assert ranked.filter(pl.col("design_id") == "missing")["final_rank"].item() == 4
+
+    def test_simple_ranking_uses_later_alias_when_earlier_is_missing(self):
+        # binder_plddt for BoltzGen is complex_plddt, then design_plddt. The
+        # earlier column is on the frame but null for these designs; design_plddt
+        # is filled. They tie on iptm, so the secondary key has to use design_plddt.
+        df = apply_hard_filters(
+            pl.DataFrame(
+                {
+                    "design_id": ["low", "high", "other"],
+                    "method": ["boltzgen", "boltzgen", "rfd3"],
+                    "design_to_target_iptm": [0.8, 0.8, None],
+                    "iptm": [None, None, 0.4],
+                    "complex_plddt": [None, None, None],
+                    "design_plddt": [10.0, 90.0, None],
+                    "plddt": [None, None, 70.0],
+                }
+            ),
+            [FilterSpec(column="method", operator="equals", text_value="boltzgen")],
+        )
+        ranked = rank_designs(
+            df,
+            [
+                RankingMetric(column="iptm", weight=1, higher_is_better=True),
+                RankingMetric(column="binder_plddt", weight=1, higher_is_better=True),
+            ],
+            mode="simple",
+        )
+        passing = ranked.filter(pl.col("pass_filters"))
+        assert passing["design_id"].to_list() == ["high", "low"]
+        assert passing["final_rank"].to_list() == [1, 2]
+
+    def test_simple_ranking_falls_through_alias_per_row(self):
+        # One design has the preferred alias, one is missing it but has the
+        # fallback. Both are visible. Higher design_plddt must outrank a lower
+        # complex_plddt, and a row with the preferred alias must not be scored
+        # by the fallback.
+        df = apply_hard_filters(
+            pl.DataFrame(
+                {
+                    "design_id": ["preferred", "fallback"],
+                    "method": ["boltzgen", "boltzgen"],
+                    "design_to_target_iptm": [0.8, 0.8],
+                    "complex_plddt": [50.0, None],
+                    "design_plddt": [1.0, 90.0],
+                }
+            ),
+            [],
+        )
+        ranked = rank_designs(
+            df,
+            [
+                RankingMetric(column="iptm", weight=1, higher_is_better=True),
+                RankingMetric(column="binder_plddt", weight=1, higher_is_better=True),
+            ],
+            mode="simple",
+        )
+        assert ranked["design_id"].to_list() == ["fallback", "preferred"]
+
+    def test_simple_ranking_keeps_earlier_alias_when_both_present(self):
+        df = apply_hard_filters(
+            pl.DataFrame(
+                {
+                    "design_id": ["a", "b"],
+                    "method": ["boltzgen", "boltzgen"],
+                    "design_to_target_iptm": [0.8, 0.8],
+                    "complex_plddt": [90.0, 10.0],
+                    "design_plddt": [1.0, 99.0],
+                }
+            ),
+            [],
+        )
+        ranked = rank_designs(
+            df,
+            [
+                RankingMetric(column="iptm", weight=1, higher_is_better=True),
+                RankingMetric(column="binder_plddt", weight=1, higher_is_better=True),
+            ],
+            mode="simple",
+        )
+        assert ranked["design_id"].to_list() == ["a", "b"]
+
     def test_unknown_ranking_mode_raises(self):
         df = apply_hard_filters(_df(), [])
         with pytest.raises(ValueError, match="Unknown ranking mode"):
@@ -679,6 +787,17 @@ class TestMetricsMapping:
 
     def test_resolve_rfd_iptm_none_when_boltz_iptm_absent(self):
         assert resolve_column("iptm", "rfd", ["rmsd", "pae_interaction"]) is None
+
+    def test_resolve_column_per_row_falls_through_null_alias(self):
+        df = pd.DataFrame(
+            {
+                "method": ["boltzgen", "boltzgen"],
+                "complex_plddt": [50.0, None],
+                "design_plddt": [1.0, 90.0],
+            }
+        )
+        resolved = resolve_column_per_row(df, "binder_plddt")
+        assert resolved.tolist() == pytest.approx([50.0, 90.0])
 
     def test_resolve_column_per_row_rfd_optional_boltz_iptm(self):
         df = pd.DataFrame(

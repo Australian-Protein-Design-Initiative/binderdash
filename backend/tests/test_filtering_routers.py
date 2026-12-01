@@ -498,3 +498,57 @@ class TestColumnProjection:
         ranked = compute_rank(FilteringRankRequest(run_ids=run_ids, filters=filters, metrics=metrics))
         assert [r.design_id for r in ranked.designs] == full_ranked
         cache_mod.designs_by_run_id.clear()
+
+    def test_rank_secondary_alias_projects_fallback_column(self) -> None:
+        """Column projection must still load a later alias. complex_plddt is null
+        on the visible designs; design_plddt is what simple ranking should use,
+        and final_rank is what the table writes to binderdash_ranking."""
+        from backend.filtering.schemas import FilteringRankRequest, FilterSpec, RankingMetric
+        from backend.filtering.service import compute_rank
+
+        cache_mod.designs_by_run_id.clear()
+        cache_mod.designs_by_run_id["bg"] = [
+            {
+                "run_id": "bg",
+                "design_id": "low",
+                "method": "boltzgen",
+                "source_path": "",
+                "design_to_target_iptm": 0.8,
+                "complex_plddt": None,
+                "design_plddt": 10.0,
+            },
+            {
+                "run_id": "bg",
+                "design_id": "high",
+                "method": "boltzgen",
+                "source_path": "",
+                "design_to_target_iptm": 0.8,
+                "complex_plddt": None,
+                "design_plddt": 90.0,
+            },
+            {
+                "run_id": "bg",
+                "design_id": "gap",
+                "method": "boltzgen",
+                "source_path": "",
+                "design_to_target_iptm": 0.99,
+                "complex_plddt": None,
+                "design_plddt": None,
+            },
+        ]
+        ranked = compute_rank(
+            FilteringRankRequest(
+                run_ids=["bg"],
+                filters=[FilterSpec(column="binder_plddt", operator=">", threshold=0)],
+                metrics=[
+                    RankingMetric(column="iptm", weight=1, higher_is_better=True),
+                    RankingMetric(column="binder_plddt", weight=1, higher_is_better=True),
+                ],
+                ranking_mode="simple",
+            )
+        )
+        by_id = {row.design_id: row.final_rank for row in ranked.designs}
+        assert by_id["high"] == 1
+        assert by_id["low"] == 2
+        assert by_id["gap"] == 3
+        cache_mod.designs_by_run_id.clear()

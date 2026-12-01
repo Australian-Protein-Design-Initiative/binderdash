@@ -32,9 +32,12 @@ def is_excluded_metric_column(name: str) -> bool:
 
 # canonical name -> {method: raw column name(s)}. A method missing from the dict, or
 # mapped to None, means that method has no equivalent for the metric. A list is a set
-# of fallback candidates tried in order (first one present in the data wins) — used
-# when a column is only sometimes available for that method, e.g. rfd runs that were
-# optionally re-scored via a downstream Boltz-pulldown step.
+# of fallback candidates tried in order — the filtering engine uses the first non-null
+# value on each design, so an earlier column that is missing on that row does not hide
+# a later one. ``resolve_column`` (no row values) returns the first candidate whose
+# name is in the column list. Used when a column is only sometimes available for that
+# method, e.g. rfd runs that were optionally re-scored via a downstream Boltz-pulldown
+# step.
 METRIC_ALIASES: Dict[str, Dict[str, Optional[Union[str, List[str]]]]] = {
     "iptm": {
         "boltzgen": "design_to_target_iptm",
@@ -236,13 +239,13 @@ def resolve_column_per_row(
     mapping = METRIC_ALIASES[canonical_or_raw]
     result = pd.Series(index=df.index, dtype="float64")
     for method, group in df.groupby(method_column):
-        raw_col = next(
-            (c for c in _candidates(mapping.get(str(method))) if c in df.columns), None
-        )
-        if raw_col:
-            result.loc[group.index] = df.loc[group.index, raw_col]
-        else:
+        candidates = [c for c in _candidates(mapping.get(str(method))) if c in df.columns]
+        if not candidates:
             result.loc[group.index] = pd.NA
+            continue
+        # First non-null candidate on the row. An earlier alias that is null must not
+        # hide a later one that has the score.
+        result.loc[group.index] = df.loc[group.index, candidates].bfill(axis=1).iloc[:, 0]
     return result
 
 

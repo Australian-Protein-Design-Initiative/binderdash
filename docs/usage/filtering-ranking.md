@@ -67,7 +67,7 @@ Select a **Mode** to control how the metric list orders designs. New sessions de
 
 | Mode | Metric ordering |
 | --- | --- |
-| Simple ranking | The first enabled metric is the primary key, the next breaks ties, and so on. Each row is labelled 1st, 2nd, 3rd. Weights are not used. |
+| Simple ranking | The first enabled metric is the primary key, the next breaks ties, and so on. Each row is labelled 1st, 2nd, 3rd. Weights are not used. A missing value sorts after designs that have one; it does not drop that metric for the rest of the selection. |
 | Weighted-Worst-Rank-Across-Metrics (Boltzgen-style) | Each metric is ranked, the rank is divided by that metric's weight, and the **worst** of those scaled ranks is the design's score. |
 
 In both modes, designs passing more filters always rank above designs passing fewer, and failing designs remain in the table. Clicking **Apply Ranking** calls `POST /api/filtering/rank`, inserts the **Ranking** column (`binderdash_ranking`, 1 = best) as the first data column of the Designs table, and sorts ascending. Re-applying ranking (or running diversity selection, which recomputes ranks) moves the Ranking column back to the front and re-sorts even if you hid or reordered it. Ranking does not change which rows are visible.
@@ -116,7 +116,7 @@ Hard filters and target contacts are evaluated first as annotations, adding `num
 
 For each enabled metric, the ranking engine:
 
-1. Maps canonical names per row using the same aliases as filters (methods without an equivalent yield null). Existing raw columns are used directly, and metrics with no values in the pool are skipped.
+1. Maps canonical names per row using the same aliases as filters (methods without an equivalent yield null). Where a metric lists several raw columns, the design uses the first one that is non-null, so an empty earlier alias does not hide a later column that has a value. Existing raw columns are used directly, and metrics with no values in the pool are skipped.
 2. Negates values when **Higher is better** is unchecked so larger numbers always rank higher.
 3. Ranks all designs by `(num_filters_passed, value)` descending. Designs passing more filters always rank ahead of those passing fewer. Ties share the top rank (two designs tied for 2nd both get rank 2, and the next gets rank 4), and null values sort last.
 4. Divides each rank by the metric's weight.

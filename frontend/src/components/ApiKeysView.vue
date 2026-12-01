@@ -68,6 +68,18 @@
           </div>
 
           <div class="api-keys-view__mcp-step">
+            <h4>Antigravity - one command</h4>
+            <p class="api-keys-view__mcp-hint">
+              Run this in a terminal to add the server to Antigravity's
+              <code>mcp_config.json</code>.
+            </p>
+            <div class="api-keys-view__snippet-row">
+              <pre class="api-keys-view__curl">{{ agyCliSnippet }}</pre>
+              <Button icon="pi pi-copy" size="small" text v-tooltip.top="'Copy'" @click="copyText(agyCliSnippet, 'Command copied.')" />
+            </div>
+          </div>
+
+          <div class="api-keys-view__mcp-step">
             <h4>Or edit the config file directly</h4>
             <p class="api-keys-view__mcp-hint">
               Add to <code>~/.claude.json</code> (all projects) or <code>.mcp.json</code> in a
@@ -301,6 +313,11 @@ const mcpCliSnippet = computed(() => {
     `  ${mcpUrl.value} \\`,
     `  --header "Authorization: Bearer ${issuedKey.value.key}"`
   ].join('\n')
+})
+
+const agyCliSnippet = computed(() => {
+  if (!issuedKey.value) return ''
+  return `agy mcp add --header "Authorization: Bearer ${issuedKey.value.key}" binderdash ${mcpUrl.value}`
 })
 
 const mcpJsonSnippet = computed(() => {

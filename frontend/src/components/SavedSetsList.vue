@@ -11,6 +11,7 @@
       :resizableColumns="true"
       columnResizeMode="fit"
       :rowHover="true"
+      :scrollable="true"
       :loading="filteringStore.savedSetsLoading"
     >
       <template #empty>
@@ -39,7 +40,7 @@
           {{ data.design_count }} / {{ data.total_input }}
         </template>
       </Column>
-      <Column header="Actions" style="min-width: 18rem">
+      <Column header="Actions" style="min-width: 18rem" :frozen="true" alignFrozen="right">
         <template #body="{ data }">
           <div class="saved-set-actions">
             <Button

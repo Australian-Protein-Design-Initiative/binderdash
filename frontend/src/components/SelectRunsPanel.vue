@@ -258,6 +258,7 @@
       stripedRows
       showGridlines
       :rowHover="true"
+      :scrollable="true"
       :loading="filteringStore.savedSetsLoading"
       class="saved-sets-table"
     >
@@ -295,7 +296,7 @@
           {{ data.design_count }} / {{ data.total_input }}
         </template>
       </Column>
-      <Column header="Actions" style="min-width: 12rem">
+      <Column header="Actions" style="min-width: 12rem" :frozen="true" alignFrozen="right">
         <template #body="{ data }">
           <div class="saved-set-actions">
             <Button

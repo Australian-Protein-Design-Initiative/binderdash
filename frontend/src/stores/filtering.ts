@@ -1099,6 +1099,36 @@ export const useFilteringStore = defineStore('filtering', () => {
         }
 
         scheduleApply()
+        rankWhenRunsSelected()
+    }
+
+    /**
+     * Ranking and diversity selection are explicit actions, not part of the debounced
+     * hard-filter run, so a loaded recipe would restore the metrics into the builder
+     * but leave the Designs table without a Quality Score column or its ranking sort.
+     * Run them for the caller so the funnel/Reapply buttons reproduce the whole
+     * Filtering-tab state. Diversity ranks as part of its own run, so it stands in for
+     * the plain ranking call when the recipe had it on.
+     * Run scope can arrive a tick later than the recipe (Select Runs loads filters and
+     * switches tab while the run selection is still settling), so wait for it.
+     */
+    const rankWhenRunsSelected = (): void => {
+        if (activeRankingMetrics.value.length === 0) return
+        const rank = () => {
+            const run = diversityEnabled.value ? applyDiversityFilter : applyRanking
+            void run().catch(() => {
+                /* surfaced via rankError / diversityError */
+            })
+        }
+        if (hasSelectedRuns.value) {
+            rank()
+            return
+        }
+        const stop = watch(hasSelectedRuns, (ready) => {
+            if (!ready) return
+            stop()
+            rank()
+        })
     }
 
     // --- Persistence (IndexedDB) — survive browser refresh; mirrors the pattern used

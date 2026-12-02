@@ -257,7 +257,7 @@
 <tbody>
 <tr>
 <td>Simple ranking</td>
-<td>The first enabled metric is the primary key, the next breaks ties, and so on. Each row is labelled 1st, 2nd, 3rd. Weights are not used.</td>
+<td>The first enabled metric is the primary key, the next breaks ties, and so on. Each row is labelled 1st, 2nd, 3rd. Weights are not used. A missing value sorts after designs that have one; it does not drop that metric for the rest of the selection.</td>
 </tr>
 <tr>
 <td>Weighted-Worst-Rank-Across-Metrics (Boltzgen-style)</td>
@@ -382,7 +382,7 @@
 <p>Hard filters and target contacts are evaluated first as annotations, adding <code>num_filters_passed</code> (count of enabled filters passed) and <code>pass_filters</code> (whether all enabled filters passed) without removing rows.</p>
 <p>For each enabled metric, the ranking engine:</p>
 <ol>
-<li>Maps canonical names per row using the same aliases as filters (methods without an equivalent yield null). Existing raw columns are used directly, and metrics with no values in the pool are skipped.</li>
+<li>Maps canonical names per row using the same aliases as filters (methods without an equivalent yield null). Where a metric lists several raw columns, the design uses the first one that is non-null, so an empty earlier alias does not hide a later column that has a value. Existing raw columns are used directly, and metrics with no values in the pool are skipped.</li>
 <li>Negates values when <strong>Higher is better</strong> is unchecked so larger numbers always rank higher.</li>
 <li>Ranks all designs by <code>(num_filters_passed, value)</code> descending. Designs passing more filters always rank ahead of those passing fewer. Ties share the top rank (two designs tied for 2nd both get rank 2, and the next gets rank 4), and null values sort last.</li>
 <li>Divides each rank by the metric's weight.</li>

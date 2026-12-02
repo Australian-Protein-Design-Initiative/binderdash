@@ -155,13 +155,11 @@ def apply_merge_table_upload(
 
     design_id_col = resolve_upload_design_id_column(df, design_id_column)
 
-    all_designs = repo.list_all_design_dicts()
-    allowed = set(run_ids)
+    # Scoped query, not list_all_design_dicts(): merging into one run should not read
+    # every other run's designs into memory just to filter them back out.
     designs_by_run: Dict[str, List[Dict[str, Any]]] = {rid: [] for rid in run_ids}
-    for d in all_designs:
-        rid = str(d.get("run_id", ""))
-        if rid in allowed:
-            designs_by_run.setdefault(rid, []).append(d)
+    for d in repo.list_design_dicts_for_run_ids(list(run_ids)):
+        designs_by_run.setdefault(str(d.get("run_id", "")), []).append(d)
 
     flat_items, summary = build_merge_items_for_runs(
         df, design_id_col, run_ids, designs_by_run

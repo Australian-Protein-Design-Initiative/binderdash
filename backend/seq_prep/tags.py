@@ -26,6 +26,8 @@ TAG_PRESET_DEFS: List[Dict[str, Any]] = [
      "background": "rgba(94, 53, 177, 0.12)", "foreground": "#4527a0", "zones": ["n", "c"]},
     {"kind": "ctag", "tag_name": "C-tag", "sequence": "EPEA", "color": "#6d4c41",
      "background": "rgba(109, 76, 65, 0.12)", "foreground": "#4e342e", "zones": ["c"]},
+    {"kind": "nls", "tag_name": "NLS", "sequence": "PKKKRKV", "color": "#827717",
+     "background": "rgba(130, 119, 23, 0.12)", "foreground": "#4e4a0e", "zones": ["n", "c"]},
     # No leading Met: a start codon has to come from the vector (e.g. NdeI) or the design.
     {"kind": "pelb", "tag_name": "pelB", "sequence": "KYLLPTAAAGLLLLAAQPAMA", "color": "#c2185b",
      "background": "rgba(194, 24, 91, 0.12)", "foreground": "#880e4f", "zones": ["n"], "always": True},

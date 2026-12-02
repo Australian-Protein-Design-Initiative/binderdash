@@ -33,6 +33,7 @@ _TAG_KIND_TO_SEGMENT = {
     "avi": "avi",
     "strep": "strep",
     "ctag": "ctag",
+    "nls": "nls",
     "pelb": "pelb",
     "snac": "snac",
     "tev": "tev",
@@ -248,7 +249,8 @@ def split_core_aa_segments(core: str) -> List[Segment]:
 
 
 _IN_FRAME_KINDS = frozenset({
-    "his", "flag", "cmyc", "ha", "avi", "strep", "ctag", "pelb", "snac", "tev", "linker", KIND_STOP,
+    "his", "flag", "cmyc", "ha", "avi", "strep", "ctag", "nls", "pelb", "snac", "tev", "linker",
+    KIND_STOP,
 })
 
 

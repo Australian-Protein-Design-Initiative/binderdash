@@ -8,6 +8,7 @@ bisection, and short-name generation.
 
 import json
 import math
+import re
 from pathlib import Path
 
 import pytest
@@ -86,3 +87,43 @@ def test_short_names_match_typescript(case):
     assert [[k, result.names[k]] for k, _ in case["names"]] == case["names"]
     assert result.dedupe_count == case["dedupe_count"]
     assert sorted(result.non_unique_row_keys) == case["non_unique"]
+
+
+TS_SEQ_PREP = (
+    Path(__file__).resolve().parents[2] / "frontend" / "src" / "stores" / "seqPrep.ts"
+)
+
+
+def _ts_tag_presets() -> list[tuple[str, str, str, tuple[str, ...]]]:
+    """(kind, tag_name, sequence, zones) from the TS TAG_PRESET_DEFS table."""
+    src = TS_SEQ_PREP.read_text()
+    start = src.index("export const TAG_PRESET_DEFS")
+    body = src[start : src.index("\n]", start)]
+    out = []
+    for obj in re.finditer(r"\{(.*?)\n    \}", body, re.S):
+        fields = dict(re.findall(r"(\w+): '([^']*)'", obj.group(1)))
+        zones = re.search(r"zones: \[([^\]]*)\]", obj.group(1))
+        out.append(
+            (
+                fields["kind"],
+                fields["tag_name"],
+                fields["sequence"],
+                tuple(re.findall(r"'(\w)'", zones.group(1) if zones else "")),
+            )
+        )
+    return out
+
+
+def test_tag_presets_match_typescript():
+    """The preset table is duplicated in TS for the live preview; keep them identical.
+
+    Adding a tag to one side only is the easy mistake (see CLAUDE.md): the preview
+    would show it and the backend-built construct would silently drop it.
+    """
+    from backend.seq_prep.tags import TAG_PRESET_DEFS
+
+    py = [
+        (d["kind"], d["tag_name"], d["sequence"], tuple(d["zones"]))
+        for d in TAG_PRESET_DEFS
+    ]
+    assert py == _ts_tag_presets()

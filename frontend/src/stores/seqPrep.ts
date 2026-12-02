@@ -42,6 +42,7 @@ export type PresetTagKind =
     | 'avi'
     | 'strep'
     | 'ctag'
+    | 'nls'
     | 'pelb'
     | 'snac'
     | 'tev'
@@ -243,6 +244,15 @@ export const TAG_PRESET_DEFS: readonly TagPresetDefinition[] = [
         background: 'rgba(109, 76, 65, 0.12)',
         foreground: '#4e342e',
         zones: ['c']
+    },
+    {
+        kind: 'nls',
+        tag_name: 'NLS',
+        sequence: 'PKKKRKV',
+        color: '#827717',
+        background: 'rgba(130, 119, 23, 0.12)',
+        foreground: '#4e4a0e',
+        zones: ['n', 'c']
     },
     {
         // No leading Met: the construct's own start codon is not added here, so a
@@ -509,6 +519,7 @@ function segmentClass(kind: PresetTagKind): string {
     if (kind === 'avi') return 'seq-seg-avi'
     if (kind === 'strep') return 'seq-seg-strep'
     if (kind === 'ctag') return 'seq-seg-ctag'
+    if (kind === 'nls') return 'seq-seg-nls'
     if (kind === 'pelb') return 'seq-seg-pelb'
     if (kind === 'snac') return 'seq-seg-snac'
     if (kind === 'tev') return 'seq-seg-tev'
@@ -848,6 +859,7 @@ const IN_FRAME_TAG_CLASSES = new Set([
     'seq-seg-avi',
     'seq-seg-strep',
     'seq-seg-ctag',
+    'seq-seg-nls',
     'seq-seg-pelb',
     'seq-seg-snac',
     'seq-seg-tev',

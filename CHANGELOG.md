@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Sequence prep**: (cosmetic) SNAC-tag and TEV-site buttons on the N- and C-side palettes show only the tag name. The cleavage-marked sequence (`G↓SHHW`, `ENLYFQ↓S`) appears on the chip once the tag is placed, as for the other tags.
+
 ### Fixed
 
 - **Filtering**: Simple ranking keeps a later metric as a tie-break when that score is missing on only some designs in the selected runs. `binderdash_ranking` for the designs that still have the value follows it. A canonical metric with several raw columns takes the first non-null value on each design, so an empty earlier alias (BoltzGen binder pLDDT's `complex_plddt` ahead of `design_plddt`) no longer drops the metric.

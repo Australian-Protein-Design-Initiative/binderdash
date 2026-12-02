@@ -98,7 +98,7 @@
             size="small"
             severity="secondary"
             outlined
-            :label="p.display_sequence ? `${p.tag_name} ${p.display_sequence}` : p.tag_name"
+            :label="p.tag_name"
             class="ps-preset-btn"
             :style="tagPresetChromeStyle(p.kind)"
             @click="seqPrep.addPreset('n', p)"
@@ -112,7 +112,7 @@
             size="small"
             severity="secondary"
             outlined
-            :label="p.display_sequence ? `${p.tag_name} ${p.display_sequence}` : p.tag_name"
+            :label="p.tag_name"
             class="ps-preset-btn"
             :style="tagPresetChromeStyle(p.kind)"
             @click="seqPrep.addPreset('c', p)"

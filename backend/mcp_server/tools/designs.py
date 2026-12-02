@@ -378,7 +378,7 @@ def _merge_columns(
     design_id_column: Optional[str],
     preview: bool,
 ) -> Dict[str, Any]:
-    from ...cache import refresh_designs_cache
+    from ...cache import reload_runs_in_cache
     from ...design_merge import apply_merge_table_upload
     from ...persistence.factory import get_designs_repository
 
@@ -419,7 +419,7 @@ def _merge_columns(
             f"{exc}. Check the header row and design_id_column.",
         )
     if not preview:
-        refresh_designs_cache()
+        reload_runs_in_cache(run_ids)
     return result
 
 

@@ -490,7 +490,7 @@ def _saved_sets(
 
 
 def _extract(run_ids: List[str], limit: int) -> Dict[str, Any]:
-    from ...cache import refresh_designs_cache
+    from ...cache import reload_runs_in_cache
     from ...filtering.service import build_designs_dataframe
 
     refs.validate_run_ids(run_ids)
@@ -508,7 +508,7 @@ def _extract(run_ids: List[str], limit: int) -> Dict[str, Any]:
 
     rows = pending.head(limit).to_dicts()
     extracted = _extract_for(rows)
-    refresh_designs_cache()
+    reload_runs_in_cache(run_ids)
     return {
         "run_ids": run_ids,
         "designs_missing_sequences": pending.height,

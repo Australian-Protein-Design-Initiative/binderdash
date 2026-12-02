@@ -15,6 +15,7 @@ from ..cache import (
     get_run_metadata,
     patch_design_in_cache,
     refresh_designs_cache,
+    reload_runs_in_cache,
 )
 from ..download_tokens import (
     DownloadTokenError,
@@ -237,7 +238,7 @@ async def patch_design_good(
     if not patch_design_in_cache(
         body.run_id, body.design_id, body.source_path, updates
     ):
-        refresh_designs_cache()
+        reload_runs_in_cache([body.run_id])
     return {"ok": True, "run_id": body.run_id, "design_id": body.design_id, "good": body.good}
 
 
@@ -277,7 +278,7 @@ async def patch_design_tag(
     if not patch_design_in_cache(
         body.run_id, body.design_id, body.source_path, updates
     ):
-        refresh_designs_cache()
+        reload_runs_in_cache([body.run_id])
     return {"ok": True, "run_id": body.run_id, "design_id": body.design_id, "tag": tag}
 
 
@@ -293,7 +294,7 @@ async def post_short_names(
     if repo.is_enabled():
         count = repo.update_design_short_names_bulk(items)
         if body.refresh_cache_after:
-            refresh_designs_cache()
+            reload_runs_in_cache(u.run_id for u in body.updates)
         else:
             for u in body.updates:
                 patch_design_in_cache(
@@ -877,7 +878,7 @@ async def post_merge_table(
         logger.error("merge-table failed: %s", e)
         raise HTTPException(status_code=500, detail=str(e)) from e
     if not preview:
-        refresh_designs_cache()
+        reload_runs_in_cache(allowed)
     return MergeTableResponse(**result)
 
 
@@ -925,7 +926,7 @@ async def post_tag_placement(
     try:
         out = await asyncio.to_thread(_tag_placement_sync, body)
         if body.refresh_cache_after:
-            refresh_designs_cache()
+            reload_runs_in_cache(d.run_id for d in body.designs)
         return out
     except Exception as e:
         logger.error("tag-placement batch failed: %s", e)
@@ -940,7 +941,7 @@ async def post_extract_sequences(
     try:
         out = await asyncio.to_thread(_sequences_extract_sync, body)
         if body.refresh_cache_after:
-            refresh_designs_cache()
+            reload_runs_in_cache(d.run_id for d in body.designs)
         return out
     except Exception as e:
         logger.error("sequences extract batch failed: %s", e)

@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from .config.run_signatures import run_folder_signatures
 from .run_discovery import parse_designs_from_run
@@ -221,6 +221,51 @@ def patch_design_in_cache(
     return False
 
 
+def _rebuild_flat_cache_if_populated() -> None:
+    """Rebuild the flat list only when it already held every run.
+
+    designs_by_run_id is filled lazily per run, so rebuilding the flat list from a
+    partial index would leave designs_cache non-empty but incomplete, and list_designs
+    with no run_ids serves that list verbatim (it only reloads when it is empty).
+    """
+    if designs_cache:
+        _rebuild_flat_cache_from_index()
+
+
+def drop_run_from_cache(run_id: str) -> None:
+    """Forget one run's designs in memory.
+
+    Deleting a run used to call refresh_designs_cache(), which reloads every design of
+    every run from the database (~14s and a multi-GB spike at 140k designs, enough to
+    get the container OOM-killed). Dropping the run's own bucket is all that is needed.
+    """
+    from .filtering.chain_roles import clear_chain_role_cache
+
+    rid = str(run_id)
+    if designs_by_run_id.pop(rid, None) is not None:
+        _rebuild_flat_cache_if_populated()
+    clear_chain_role_cache(rid)
+
+
+def reload_runs_in_cache(run_ids: Iterable[str]) -> None:
+    """Reload designs for just the runs a mutation touched.
+
+    The same alternative to refresh_designs_cache() as drop_run_from_cache(), for
+    ingest/merge/tag-placement and friends: they all know which runs they changed, so
+    re-reading every other run's designs from the database is wasted time and memory.
+    """
+    from .filtering.chain_roles import clear_chain_role_cache
+
+    rids = sorted({str(r).strip() for r in run_ids if str(r).strip()})
+    if not rids:
+        return
+    for rid in rids:
+        designs_by_run_id.pop(rid, None)
+        clear_chain_role_cache(rid)
+    ensure_designs_loaded_for_run_ids(rids)
+    _rebuild_flat_cache_if_populated()
+
+
 def refresh_designs_cache() -> None:
     """Reload all designs for runs in run_cache; repopulates designs_by_run_id and designs_cache."""
     global designs_cache, designs_by_run_id
@@ -236,7 +281,7 @@ def refresh_designs_cache() -> None:
 
         repo = get_designs_repository()
         rows: List[Dict[str, Any]] = []
-        if repo.is_enabled():
+        if repo.is_enabled() and run_cache:
             allowed = set(run_cache.keys())
             rows = [
                 d

@@ -9,7 +9,13 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
 
 from ..auth import get_current_user_optional
-from ..cache import get_run_metadata, refresh_designs_cache, run_cache
+from ..cache import (
+    drop_run_from_cache,
+    get_run_metadata,
+    refresh_designs_cache,
+    reload_runs_in_cache,
+    run_cache,
+)
 from ..path_policy import is_allowed_path, is_within_bases, normalised_path
 from ..persistence import run_group_key
 from ..persistence.factory import get_designs_repository
@@ -186,7 +192,7 @@ def _ingest_runs_sync(body: IngestRequest) -> Dict[str, Any]:
             repo.upsert_run_and_replace_designs(gk, run_id, run, designs)
             run_cache[run_id] = run
             out.append(run)
-        refresh_designs_cache()
+        reload_runs_in_cache(r["run_id"] for r in out)
         return {"runs": merge_runs(out)}
     except HTTPException:
         raise
@@ -276,7 +282,7 @@ async def delete_run(
         raise HTTPException(status_code=404, detail="Run not found")
     if in_cache:
         del run_cache[run_id]
-    refresh_designs_cache()
+    drop_run_from_cache(run_id)
     return {"message": "Run removed"}
 
 

@@ -1246,6 +1246,11 @@ export const useSeqPrepStore = defineStore('seqPrep', () => {
         return rows
     })
 
+    /** Designs in scope that have no sequence yet (candidates for structure extraction). */
+    const designsMissingSequence = computed((): Design[] =>
+        inputDesigns.value.filter(d => !getRawSequence(d))
+    )
+
     const prepareSetShortNameFingerprint = computed(() =>
         [...inputDesigns.value]
             .map(d => {
@@ -2050,6 +2055,7 @@ export const useSeqPrepStore = defineStore('seqPrep', () => {
         presetOptionsN,
         presetOptionsC,
         inputDesigns,
+        designsMissingSequence,
         preparedRows,
         addPreset,
         addCustomTag,

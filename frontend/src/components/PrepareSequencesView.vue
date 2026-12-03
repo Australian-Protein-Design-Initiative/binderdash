@@ -503,15 +503,30 @@
       </div>
     </TogglePanel>
 
+    <Message
+      v-if="seqPrep.designsMissingSequence.length > 0"
+      severity="error"
+      class="ps-missing-seq-banner"
+      :closable="false"
+    >
+      <div class="ps-warnings-banner-inner">
+        <i class="pi pi-exclamation-triangle ps-warn-banner-icon" aria-hidden="true" />
+        <div class="ps-warnings-banner-body">
+          <p class="ps-warnings-banner-lead">
+            {{ seqPrep.designsMissingSequence.length }} design(s) in scope have no sequence.
+          </p>
+          <Button
+            label="Extract missing sequences from structures"
+            icon="pi pi-download"
+            severity="danger"
+            :loading="seqPrep.extracting"
+            @click="onExtractMissing"
+          />
+        </div>
+      </div>
+    </Message>
+
     <div class="ps-actions">
-      <Button
-        label="Extract missing sequences from structures"
-        icon="pi pi-download"
-        severity="help"
-        :loading="seqPrep.extracting"
-        :disabled="seqPrep.inputDesigns.length === 0"
-        @click="onExtractMissing"
-      />
       <span class="ps-hint">{{ inputSummary }}</span>
     </div>
 
@@ -2219,6 +2234,15 @@ const downloadMenuItems = [
 .ps-ext-ox {
   font-size: 0.72rem;
   color: var(--p-text-muted-color, #6c757d);
+}
+
+.ps-missing-seq-banner {
+  margin: 0.75rem 0;
+  font-size: 0.9rem;
+}
+
+.ps-missing-seq-banner .ps-warn-banner-icon {
+  color: var(--p-red-500, #ef4444);
 }
 
 .ps-warnings-banner {

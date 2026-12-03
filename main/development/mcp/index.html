@@ -222,8 +222,12 @@ uv pip install "fastmcp&gt;=3.4,&lt;4"     # or: uv pip install -e "backend[mcp]
 <td>Filter, rank, and de-duplicate by sequence; optional Saved Set</td>
 </tr>
 <tr>
+<td><code>saved_filters</code></td>
+<td>List a user's saved filter presets, or read one as tool arguments (read-only). Pass its id as <code>saved_filter_id</code> to <code>query_designs</code>, <code>rank_designs</code> or <code>select_diverse_designs</code></td>
+</tr>
+<tr>
 <td><code>saved_sets</code></td>
-<td>List, read, create (from design keys), rename Saved Sets</td>
+<td>List, read, create (from design keys), rename Saved Sets. A human opens one with <strong>Restore selection</strong> on the Saved Sets tab</td>
 </tr>
 <tr>
 <td><code>extract_sequences</code></td>
@@ -275,7 +279,8 @@ uv pip install "fastmcp&gt;=3.4,&lt;4"     # or: uv pip install -e "backend[mcp]
 <p><code>prepare_sequences</code> does <strong>not</strong> run DnaChisel, because constraint solving for a few hundred designs takes minutes and exceeds typical tool call timeouts. When DNA output is enabled, the tool returns an unoptimised reverse translation (matching the UI before you click Optimize DNA) with <code>dna_optimized: false</code> and a warning, because a plain reverse translation looks identical to optimised DNA on inspection and synthesis problems appear only after ordering. Generate constraint-checked DNA from the UI or its exported script.</p>
 <p>Construct rows are omitted from the tool response to avoid filling the agent context window. Instead, the response returns counts, warnings, and a <code>download_url</code> with a short-lived token scoped to that request and format (fetchable without the MCP API key). The server stores the request in memory without writing to disk and renders the file when you fetch the URL; the URL expires after the TTL or a server restart.</p>
 <p>Designs without a placed tag are skipped and reported in a skip list, so an unconfigured selection is flagged explicitly instead of outputting untagged constructs. Pass <code>default_tag</code> to supply a fallback terminus for untagged designs.</p>
-<p>The MCP write scope covers read and analysis operations, Saved Sets (including creating sets from design lists), merging extra TSV/CSV columns into designs, and compute-and-cache operations (sequence extraction, structural metrics) that populate derived caches. Scanning, ingesting, deleting, and cache refresh are not exposed.</p>
+<p>The MCP write scope covers read and analysis operations, Saved Sets (including creating sets from design lists), merging extra TSV/CSV columns into designs, and compute-and-cache operations (sequence extraction, structural metrics) that populate derived caches. Scanning, ingesting, deleting, and cache refresh are not exposed. Saved filters (<code>/api/saved-filters</code>) are read-only over MCP: <code>saved_filters</code> lists and reads them, and <code>saved_filter_id</code> on <code>query_designs</code>, <code>rank_designs</code> and <code>select_diverse_designs</code> applies one. Creating, renaming and deleting them is left to the web UI, since they are a person's presets and an agent builds its own recipe by passing filters and metrics directly.</p>
+<p>A preset supplies defaults and anything passed explicitly wins (an explicit empty <code>filters</code> list means no filters). <code>run_ids</code> always comes from the caller, as a preset has no run scope. <code>query_designs</code> uses only the preset's filters and target-contact groups; <code>rank_designs</code> and <code>select_diverse_designs</code> also take its metrics and ranking mode, and the latter its <code>budget</code> and <code>alpha</code>. Rows the user switched off in the UI are dropped, never applied. <code>best_mpnn_only</code> and <code>size_buckets</code> have no MCP equivalent: a preset with <code>best_mpnn_only</code> set returns a <code>PRESET_SETTING_UNSUPPORTED</code> warning, because its results will differ from the same preset in the UI.</p>
 <h2 id="differences-from-the-rest-api">Differences from the REST API<a class="headerlink" href="#differences-from-the-rest-api" title="Permanent link">&para;</a></h2>
 <p>The MCP layer does not mirror the REST API; it addresses the issues catalogued in <code>BINDERDASH_API_OVERHAUL.md</code> without breaking existing REST clients:</p>
 <ul>

@@ -85,6 +85,8 @@
     </li>
     <li class="toctree-l2"><a class="reference internal" href="#6-create-saved-set">6. Create Saved Set</a>
     </li>
+    <li class="toctree-l2"><a class="reference internal" href="#saved-filters">Saved filters</a>
+    </li>
     </ul>
                   </li>
               </ul>
@@ -144,7 +146,7 @@
                 <h1 id="filtering-and-ranking">Filtering and ranking<a class="headerlink" href="#filtering-and-ranking" title="Permanent link">&para;</a></h1>
 <p>The <strong>Filtering</strong> tab combines all runs selected in <strong>Select Runs</strong> into a single table. Expand the <strong>Available Metrics</strong> panel to inspect every column in the selection, including its canonical name, supporting methods, method-specific raw column names, and min-max range.</p>
 <p>Use the six numbered sections below it to narrow and order your designs. Hard filters and target contacts filter the Designs table as you edit them. Ranking adds a rank column to all designs without hiding rows. Diversity selection narrows the table further when enabled and applied, and Saved Sets store a fixed snapshot on the server.</p>
-<p>The in-progress recipe (filters, ranking metrics, budget, alpha, size buckets, diversity on/off) is stored in the browser (IndexedDB). A Saved Set is a separate server-side snapshot. See <a href="../../development/storage/">Storage architecture</a>.</p>
+<p>The in-progress recipe (filters, ranking metrics, budget, alpha, size buckets, diversity on/off) is stored in the browser (IndexedDB). A Saved Set is a separate server-side snapshot, and a <a href="#saved-filters">saved filter</a> is the recipe stored on the server without any designs. See <a href="../../development/storage/">Storage architecture</a>.</p>
 <p>For the REST API schemas, see <a href="../../development/api/#filtering-ranking-and-diversity-selection">Filtering, ranking, and diversity selection</a>.</p>
 <h2 id="1-hard-filters">1. Hard Filters<a class="headerlink" href="#1-hard-filters" title="Permanent link">&para;</a></h2>
 <p>A design must pass all enabled filters to remain visible. Edits apply automatically after a short debounce, updating both the Designs table and the <a href="#5-filter-cascade">filter cascade</a>. The status line displays the passing count. Click <strong>Disable all filters</strong> to turn off every row without deleting your rules; disabled rows stay in the list but are ignored.</p>
@@ -472,6 +474,11 @@
 <p><strong>Create Saved Set</strong> runs the full pipeline (filter, rank, optional best-MPNN-variant deduplication, and diversity selection) and saves an immutable snapshot containing the source run IDs, recipe, result summary, selected designs (with <code>final_rank</code>, <code>quality_score</code>, and diversity membership), and current UI state (table columns, sort order, and <strong>Keep only best MPNN variant per backbone</strong>). Clicking <strong>Reapply filters</strong> or <strong>Load filters</strong> restores both the recipe and that UI state.</p>
 <p>When diversity is enabled, the saved set contains the diverse subset (up to Budget, limited to filter-passing designs with sequences). When diversity is off, it contains all designs passing the filters. The confirmation message reports the selected count, passing count, and total input count.</p>
 <p>Saved sets are stored on the server, visible to all users on that instance, and unaffected by browser resets. You can rename or delete a saved set later; reapplying its filters creates a new set. Open saved sets under <strong>Saved Sets</strong> to inspect or export them as standard design bundles (ranked rows, structures, and saved UI state; see <a href="../../development/download-bundles/">Download bundles</a>).</p>
+<p>On the <strong>Saved Sets</strong> tab, <strong>Restore selection</strong> brings a set back into the Designs table: it selects the runs its members came from and ticks those designs, so you are working with the live rows rather than the stored snapshot. <strong>Add to current selection</strong> does the same without clearing what is already ticked, which is how several sets combine into one working selection. Both clear any applied filter chain first, since a filter that excluded a member would otherwise drop it from the restored selection.</p>
+<h2 id="saved-filters">Saved filters<a class="headerlink" href="#saved-filters" title="Permanent link">&para;</a></h2>
+<p>A saved filter is the recipe on its own, with no designs attached: hard filters, target-contact groups, ranking metrics and mode, diversity budget, alpha, and size buckets. <strong>Save filters</strong> at the bottom of the Filtering tab stores the current builder state under a name, and the table beside it applies, renames, favourites or deletes them. Applying one loads the recipe and runs ranking and diversity for you, exactly as a Saved Set's <strong>Load filters</strong> button does.</p>
+<p>Because a saved filter carries no run scope, the same recipe applies to whatever is selected at the time. Favourite a filter to put it in the <strong>Presets</strong> dropdown at the top of the tab. This is separate from the ranking presets inside section 3, which replace only the ranking metrics.</p>
+<p>Use a Saved Set when you care about <em>which designs</em>, and a saved filter when you care about <em>how you chose them</em>.</p>
               
             </div>
           </div><footer>

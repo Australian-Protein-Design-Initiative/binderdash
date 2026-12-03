@@ -314,6 +314,13 @@ class SqliteDesignsRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_saved_set_designs_saved_set_id
                     ON binderdash_saved_set_designs(saved_set_id);
+                CREATE TABLE IF NOT EXISTS binderdash_saved_filters (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    is_favorite INTEGER NOT NULL DEFAULT 0,
+                    params_json TEXT NOT NULL
+                );
                 """
             )
             self._migrate_binder_chain_column(c)
@@ -1748,6 +1755,80 @@ class SqliteDesignsRepository:
                 (name, saved_set_id),
             )
             self._get_conn().commit()
+            return cur.rowcount > 0
+
+    def create_saved_filter(
+        self, *, filter_id: str, name: str, created_at: str, params: Dict[str, Any]
+    ) -> None:
+        with self._lock:
+            self._get_conn().execute(
+                """
+                INSERT INTO binderdash_saved_filters (id, name, created_at, params_json)
+                VALUES (?, ?, ?, ?)
+                """,
+                (filter_id, name, created_at, json.dumps(params, default=str)),
+            )
+            self._get_conn().commit()
+
+    def _saved_filter_row_to_dict(self, row) -> Dict[str, Any]:
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "created_at": row["created_at"],
+            "is_favorite": bool(row["is_favorite"]),
+            "params": json.loads(row["params_json"]),
+        }
+
+    def list_saved_filters(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            cur = self._get_conn().execute(
+                "SELECT * FROM binderdash_saved_filters "
+                "ORDER BY is_favorite DESC, created_at DESC"
+            )
+            return [self._saved_filter_row_to_dict(row) for row in cur.fetchall()]
+
+    def get_saved_filter(self, filter_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            cur = self._get_conn().execute(
+                "SELECT * FROM binderdash_saved_filters WHERE id = ?", (filter_id,)
+            )
+            row = cur.fetchone()
+            return self._saved_filter_row_to_dict(row) if row is not None else None
+
+    def update_saved_filter(
+        self,
+        filter_id: str,
+        *,
+        name: Optional[str] = None,
+        is_favorite: Optional[bool] = None,
+    ) -> bool:
+        fields: Dict[str, Any] = {}
+        if name is not None:
+            fields["name"] = name
+        if is_favorite is not None:
+            fields["is_favorite"] = 1 if is_favorite else 0
+        with self._lock:
+            conn = self._get_conn()
+            if not fields:
+                cur = conn.execute(
+                    "SELECT 1 FROM binderdash_saved_filters WHERE id = ?", (filter_id,)
+                )
+                return cur.fetchone() is not None
+            assignments = ", ".join(f"{col} = ?" for col in fields)
+            cur = conn.execute(
+                f"UPDATE binderdash_saved_filters SET {assignments} WHERE id = ?",
+                (*fields.values(), filter_id),
+            )
+            conn.commit()
+            return cur.rowcount > 0
+
+    def delete_saved_filter(self, filter_id: str) -> bool:
+        with self._lock:
+            conn = self._get_conn()
+            cur = conn.execute(
+                "DELETE FROM binderdash_saved_filters WHERE id = ?", (filter_id,)
+            )
+            conn.commit()
             return cur.rowcount > 0
 
     def add_saved_set_designs(

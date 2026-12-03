@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import uuid
+from datetime import datetime, timezone
 from dataclasses import dataclass, field as dc_field
 from typing import Any, Dict, List, Optional, Set
 
@@ -49,6 +50,8 @@ from .schemas import (
     FilterSpec,
     RankedDesignRow,
     RankingMetric,
+    SavedFilter,
+    SavedFilterListResponse,
     SavedSet,
     SavedSetDesignRow,
     SavedSetDesignsResponse,
@@ -600,7 +603,9 @@ def run_filtering_and_save(request: FilteringRunRequest) -> FilteringRunResponse
 
 # Hand-picked MCP panels; agents that need more should split across sets.
 MAX_SAVED_SET_DESIGNS = 500
-_SAVED_SET_METRIC_SKIP = {"run_id", "design_id", "source_path", "pdb_file"}
+# pdb_file stays in the snapshot: the Designs table decides a Set row has a
+# structure by its presence, so stripping it leaves the 3D viewer empty.
+_SAVED_SET_METRIC_SKIP = {"run_id", "design_id", "source_path"}
 
 
 def create_saved_set_from_designs(
@@ -795,3 +800,61 @@ def rename_saved_set(saved_set_id: str, name: str) -> bool:
     """
     repo = get_designs_repository()
     return repo.rename_saved_set(saved_set_id, name)
+
+
+def _saved_filter_repo():
+    repo = get_designs_repository()
+    if not repo.is_enabled():
+        raise ValueError(
+            "DATABASE is not configured or persistence is disabled; set DATABASE in .env"
+        )
+    return repo
+
+
+def _clean_filter_name(name: str) -> str:
+    name = name.strip()
+    if not name:
+        raise ValueError("Name must not be empty")
+    return name
+
+
+def _saved_filter_from_row(row: Dict[str, Any]) -> SavedFilter:
+    return SavedFilter(**{**row, "created_at": str(row["created_at"])})
+
+
+def list_saved_filters() -> SavedFilterListResponse:
+    repo = get_designs_repository()
+    return SavedFilterListResponse(
+        saved_filters=[_saved_filter_from_row(r) for r in repo.list_saved_filters()]
+    )
+
+
+def create_saved_filter(name: str, params: Dict[str, Any]) -> SavedFilter:
+    repo = _saved_filter_repo()
+    name = _clean_filter_name(name)
+    filter_id = uuid.uuid4().hex
+    # Microsecond ISO timestamp rather than SQLite's second-resolution datetime('now'),
+    # so filters saved in quick succession still sort deterministically.
+    repo.create_saved_filter(
+        filter_id=filter_id,
+        name=name,
+        created_at=datetime.now(timezone.utc).isoformat(),
+        params=params,
+    )
+    return _saved_filter_from_row(repo.get_saved_filter(filter_id))
+
+
+def update_saved_filter(
+    filter_id: str, name: Optional[str], is_favorite: Optional[bool]
+) -> Optional[SavedFilter]:
+    repo = _saved_filter_repo()
+    if name is not None:
+        name = _clean_filter_name(name)
+    if not repo.update_saved_filter(filter_id, name=name, is_favorite=is_favorite):
+        return None
+    row = repo.get_saved_filter(filter_id)
+    return _saved_filter_from_row(row) if row is not None else None
+
+
+def delete_saved_filter(filter_id: str) -> bool:
+    return get_designs_repository().delete_saved_filter(filter_id)

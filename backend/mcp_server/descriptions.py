@@ -81,6 +81,11 @@ configured primary score — the same order the Binderdash web UI shows. Any oth
 `sort` uses `order="auto"`, applying that metric's known direction (see
 `describe_methods`) rather than a guess.
 
+Pass `saved_filter_id` (from `saved_filters`) to start from a human's saved filter
+preset: its filters and target-contact groups are applied unless you pass your own,
+which replace them. Its ranking and diversity settings have no meaning here and are
+ignored.
+
 Filters are `{column, operator, value}`. Numeric operators are `<`, `<=`, `>`, `>=`;
 string operators are `contains`, `not_contains`, `starts_with`, `ends_with`, `equals`,
 `not_equals`, `regex`. Canonical column names resolve per method; raw names do not.
@@ -125,6 +130,11 @@ Unlike the REST endpoint, a metric that resolves for no design in the selection 
 error rather than a silently skipped term — a "ranking" that quietly ignored half your
 criteria is worse than no ranking.
 
+Pass `saved_filter_id` (from `saved_filters`) to take filters, target-contact groups,
+metrics and `ranking_mode` from a saved preset. Anything you pass explicitly wins;
+`run_ids` is always yours. `metrics` is then optional, but an error if neither you nor
+the preset provide one.
+
 Use `select_diverse_designs` instead when you want a non-redundant panel to order,
 rather than a leaderboard.
 
@@ -145,6 +155,10 @@ when that happens you get a warning saying exactly how many designs lacked seque
 and what to do about it. Set `auto_extract_sequences=true` to extract them from
 structures first (slower, and it writes to the server's derived cache).
 
+Pass `saved_filter_id` (from `saved_filters`) to take filters, target-contact groups,
+metrics, `ranking_mode`, `budget` and `alpha` from a saved preset; anything you pass
+explicitly wins and `run_ids` is always yours.
+
 Set `save_as` to persist the result as a Saved Set, which appears in the Binderdash web
 UI for a human to review — the natural way to hand a curated panel back.
 
@@ -153,6 +167,26 @@ compute-heavy (pairwise alignment); expect seconds to a minute on large selectio
 
 `structure_url` on each row is a relative path with no download token and cannot
 be fetched. Call `inspect_structures` for one file or `export_structures` for many.
+"""
+
+SAVED_FILTERS = """List or read the user's saved filter presets - reusable filter and ranking recipes from the Binderdash web UI.
+
+`action="list"` gives every saved filter, favourites first, with its `id`, `name`,
+`is_favorite` and a compact summary (`filter_count`, `contact_group_count`,
+`metric_count`, `ranking_mode`, `budget`, `alpha`, `apply_diversity`) so you can pick
+one without a second call. Counts cover enabled rows only: the UI keeps rows a user
+switched off, and they are never applied here.
+
+`action="get"` with `saved_filter_id` returns the recipe as arguments the other tools
+accept (`filters`, `target_contact_groups`, `metrics`, `ranking_mode`, `budget`,
+`alpha`), disabled rows removed. Usually you do not need it: pass `saved_filter_id`
+straight to `rank_designs`, `select_diverse_designs` or `query_designs`, where anything
+you pass explicitly overrides the preset. A preset has no run scope, so `run_ids` always
+comes from you.
+
+Read-only: creating, renaming and deleting presets is done in the web UI. A preset with
+`best_mpnn_only` set has a setting with no MCP equivalent; it is reported in `warnings`
+and the results can differ from what the UI gives for the same preset.
 """
 
 SAVED_SETS = """List, read, create, or rename Saved Sets — curated design panels shared with the Binderdash web UI.
@@ -165,7 +199,9 @@ the web UI — the natural way to hand a panel chosen with `query_designs` or
 
 `create` takes `name` and `designs` (each `{run_id, design_id}`, plus `source_path`
 when a merged run has colliding ids). Every listed design is the panel
-(`in_diverse_set=true`). A set created this way has no filter recipe to reapply.
+(`in_diverse_set=true`). A set created this way has no filter recipe, so the web
+UI's "load filters" action is disabled on it; a human opens it with **Restore
+selection** on the Saved Sets tab, which selects its runs and ticks its designs.
 Capped at 500 designs; split larger panels.
 
 A ranked/diversity set (from `select_diverse_designs(save_as=...)`) stores the

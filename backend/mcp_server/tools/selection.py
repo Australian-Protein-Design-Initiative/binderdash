@@ -7,11 +7,12 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 import polars as pl
 from pydantic import Field
 
-from .. import contacts, errors, refs, tables, vocab
+from .. import contacts, errors, presets, refs, tables, vocab
 from ..columns import canonical_expr, coverage
 from ..descriptions import (
     EXTRACT_SEQUENCES,
     RANK_DESIGNS,
+    SAVED_FILTERS,
     SAVED_SETS,
     SELECT_DIVERSE_DESIGNS,
     TARGET_CONTACT_GROUPS_ARG,
@@ -83,20 +84,45 @@ def _prepare_metrics(
     return resolved, report, warnings
 
 
+def _with_preset(saved_filter_id: Optional[str], **explicit: Any) -> Dict[str, Any]:
+    """Explicit arguments over the preset, with the ranking defaults filled in."""
+    merged = presets.merge(saved_filter_id, **explicit)
+    if not merged["metrics"]:
+        errors.fail(
+            errors.NO_RANKABLE_METRICS,
+            "No ranking metrics: pass metrics"
+            + (", or use a saved filter that has an enabled metric." if saved_filter_id else "."),
+        )
+    merged["filters"] = merged["filters"] or []
+    merged["ranking_mode"] = merged["ranking_mode"] or "worst_rank"
+    return merged
+
+
 def _rank(
     run_ids: List[str],
-    filters: List[Dict[str, Any]],
-    metrics: List[Dict[str, Any]],
+    filters: Optional[List[Dict[str, Any]]],
+    metrics: Optional[List[Dict[str, Any]]],
     limit: int,
     columns: Optional[List[str]],
     target_contact_groups: Optional[List[Dict[str, Any]]] = None,
-    ranking_mode: str = "worst_rank",
+    ranking_mode: Optional[str] = None,
+    saved_filter_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     from ...filtering.engine import apply_hard_filters, filter_cascade_counts, rank_designs
     from ...filtering.service import _pick_tiebreak_column
 
     refs.validate_run_ids(run_ids)
+    merged = _with_preset(
+        saved_filter_id,
+        filters=filters,
+        target_contact_groups=target_contact_groups,
+        metrics=metrics,
+        ranking_mode=ranking_mode,
+    )
+    filters, metrics = merged["filters"], merged["metrics"]
+    target_contact_groups, ranking_mode = merged["target_contact_groups"], merged["ranking_mode"]
     inputs, warnings = contacts.build_inputs(run_ids, filters, target_contact_groups)
+    warnings = merged["warnings"] + warnings
     df = inputs.df
     if df.is_empty():
         errors.fail(errors.EMPTY_SELECTION, f"No designs are loaded for {run_ids}.")
@@ -194,22 +220,38 @@ def _extract_for(rows: List[Dict[str, Any]]) -> int:
 
 def _diverse(
     run_ids: List[str],
-    filters: List[Dict[str, Any]],
-    metrics: List[Dict[str, Any]],
-    budget: int,
-    alpha: float,
+    filters: Optional[List[Dict[str, Any]]],
+    metrics: Optional[List[Dict[str, Any]]],
+    budget: Optional[int],
+    alpha: Optional[float],
     auto_extract_sequences: bool,
     save_as: Optional[str],
     columns: Optional[List[str]],
     target_contact_groups: Optional[List[Dict[str, Any]]] = None,
-    ranking_mode: str = "worst_rank",
+    ranking_mode: Optional[str] = None,
+    saved_filter_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     from ...filtering.engine import count_missing_sequences, run_filtering_pipeline
     from ...filtering.schemas import FilterSpec, FilteringRunRequest, TargetContactGroup
     from ...filtering.service import _pick_tiebreak_column, run_filtering_and_save
 
     refs.validate_run_ids(run_ids)
+    merged = _with_preset(
+        saved_filter_id,
+        filters=filters,
+        target_contact_groups=target_contact_groups,
+        metrics=metrics,
+        ranking_mode=ranking_mode,
+        budget=budget,
+        alpha=alpha,
+    )
+    filters, metrics = merged["filters"], merged["metrics"]
+    target_contact_groups, ranking_mode = merged["target_contact_groups"], merged["ranking_mode"]
+    # The tool's own bounds do not apply to a stored value, so enforce them here.
+    budget = min(max(int(merged["budget"] if merged["budget"] is not None else 24), 1), 200)
+    alpha = min(max(float(merged["alpha"] if merged["alpha"] is not None else 0.0), 0.0), 1.0)
     inputs, warnings = contacts.build_inputs(run_ids, filters, target_contact_groups)
+    warnings = merged["warnings"] + warnings
     df = inputs.df
     if df.is_empty():
         errors.fail(errors.EMPTY_SELECTION, f"No designs are loaded for {run_ids}.")
@@ -489,6 +531,53 @@ def _saved_sets(
     return _saved_set_designs(saved_set_id, in_diverse_set_only, limit, offset, columns)
 
 
+def _saved_filters(action: str, saved_filter_id: Optional[str]) -> Dict[str, Any]:
+    from ...filtering.service import list_saved_filters
+
+    if action == "get":
+        if not saved_filter_id:
+            errors.fail(
+                errors.DESIGN_NOT_FOUND,
+                "action='get' needs saved_filter_id. Call saved_filters(action='list') first.",
+            )
+        row = presets.load(saved_filter_id)
+        recipe = presets.normalise(row["params"])
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            **recipe,
+            "warnings": presets.warnings_for(row["params"]),
+        }
+
+    from ...persistence.factory import get_designs_repository
+
+    if not get_designs_repository().is_enabled():
+        errors.fail(
+            errors.PERSISTENCE_REQUIRED,
+            "Saved filters need DATABASE persistence. Set DATABASE in .env.",
+        )
+    out = []
+    for item in list_saved_filters().saved_filters:
+        recipe = presets.normalise(item.params)
+        out.append(
+            {
+                "id": item.id,
+                "name": item.name,
+                "created_at": item.created_at,
+                "is_favorite": item.is_favorite,
+                "filter_count": len(recipe["filters"]),
+                "contact_group_count": len(recipe["target_contact_groups"]),
+                "metric_count": len(recipe["metrics"]),
+                "ranking_mode": recipe["ranking_mode"],
+                "budget": recipe["budget"],
+                "alpha": recipe["alpha"],
+                "apply_diversity": item.params.get("apply_diversity"),
+                "warnings": presets.warnings_for(item.params),
+            }
+        )
+    return {"saved_filters": out, "total": len(out)}
+
+
 def _extract(run_ids: List[str], limit: int) -> Dict[str, Any]:
     from ...cache import reload_runs_in_cache
     from ...filtering.service import build_designs_dataframe
@@ -530,14 +619,15 @@ def register(mcp: Any) -> None:
     async def rank_designs(
         run_ids: Annotated[List[str], Field(description="Runs to rank across.")],
         metrics: Annotated[
-            List[Dict[str, Any]],
+            Optional[List[Dict[str, Any]]],
             Field(
                 description=(
                     "Ranking metrics, each {column, weight, higher_is_better}. Omit "
-                    "higher_is_better for a canonical metric to use its known direction."
+                    "higher_is_better for a canonical metric to use its known direction. "
+                    "Required unless saved_filter_id supplies enabled metrics."
                 )
             ),
-        ],
+        ] = None,
         filters: Annotated[
             Optional[List[Dict[str, Any]]],
             Field(description="Optional hard filters, as in query_designs."),
@@ -547,28 +637,38 @@ def register(mcp: Any) -> None:
         ] = None,
         limit: Annotated[int, Field(ge=1, le=200, description="Top N to return.")] = 25,
         ranking_mode: Annotated[
-            Literal["worst_rank", "simple"],
+            Optional[Literal["worst_rank", "simple"]],
             Field(
                 description=(
                     "worst_rank: BoltzGen worst scaled rank (weight is inverse importance). "
-                    "simple: lexicographic, metrics in list order. Default worst_rank."
+                    "simple: lexicographic, metrics in list order. Default worst_rank, or "
+                    "the saved filter's mode."
                 )
             ),
-        ] = "worst_rank",
+        ] = None,
         target_contact_groups: Annotated[
             Optional[List[Dict[str, Any]]],
             Field(description=TARGET_CONTACT_GROUPS_ARG),
+        ] = None,
+        saved_filter_id: Annotated[
+            Optional[str],
+            Field(
+                description=presets.PRESET_ARG.format(
+                    applies="Supplies filters, target_contact_groups, metrics and ranking_mode."
+                )
+            ),
         ] = None,
     ) -> Dict[str, Any]:
         return await run_blocking(
             _rank,
             run_ids,
-            filters or [],
+            filters,
             metrics,
             limit,
             columns,
             target_contact_groups,
             ranking_mode,
+            saved_filter_id,
             heavy=True,
         )
 
@@ -576,21 +676,36 @@ def register(mcp: Any) -> None:
     async def select_diverse_designs(
         run_ids: Annotated[List[str], Field(description="Runs to select from.")],
         metrics: Annotated[
-            List[Dict[str, Any]],
-            Field(description="Ranking metrics, as in rank_designs."),
-        ],
+            Optional[List[Dict[str, Any]]],
+            Field(
+                description=(
+                    "Ranking metrics, as in rank_designs. Required unless saved_filter_id "
+                    "supplies enabled metrics."
+                )
+            ),
+        ] = None,
         filters: Annotated[
             Optional[List[Dict[str, Any]]], Field(description="Optional hard filters.")
         ] = None,
-        budget: Annotated[int, Field(ge=1, le=200, description="Panel size to select.")] = 24,
+        budget: Annotated[
+            Optional[int],
+            Field(
+                ge=1,
+                le=200,
+                description="Panel size to select. Default 24, or the saved filter's budget.",
+            ),
+        ] = None,
         alpha: Annotated[
-            float,
+            Optional[float],
             Field(
                 ge=0.0,
                 le=1.0,
-                description="Diversity weight. 0 is quality only; 1 is diversity only.",
+                description=(
+                    "Diversity weight. 0 is quality only; 1 is diversity only. Default 0, "
+                    "or the saved filter's alpha."
+                ),
             ),
-        ] = 0.0,
+        ] = None,
         auto_extract_sequences: Annotated[
             bool, Field(description="Extract missing sequences from structures first (slow).")
         ] = False,
@@ -602,18 +717,29 @@ def register(mcp: Any) -> None:
             Optional[List[str]], Field(description="Extra metric columns to return.")
         ] = None,
         ranking_mode: Annotated[
-            Literal["worst_rank", "simple"],
-            Field(description="As in rank_designs. Default worst_rank."),
-        ] = "worst_rank",
+            Optional[Literal["worst_rank", "simple"]],
+            Field(description="As in rank_designs. Default worst_rank, or the saved filter's."),
+        ] = None,
         target_contact_groups: Annotated[
             Optional[List[Dict[str, Any]]],
             Field(description=TARGET_CONTACT_GROUPS_ARG),
+        ] = None,
+        saved_filter_id: Annotated[
+            Optional[str],
+            Field(
+                description=presets.PRESET_ARG.format(
+                    applies=(
+                        "Supplies filters, target_contact_groups, metrics, ranking_mode, "
+                        "budget and alpha."
+                    )
+                )
+            ),
         ] = None,
     ) -> Dict[str, Any]:
         return await run_blocking(
             _diverse,
             run_ids,
-            filters or [],
+            filters,
             metrics,
             budget,
             alpha,
@@ -622,8 +748,18 @@ def register(mcp: Any) -> None:
             columns,
             target_contact_groups,
             ranking_mode,
+            saved_filter_id,
             heavy=True,
         )
+
+    @mcp.tool(description=SAVED_FILTERS)
+    async def saved_filters(
+        action: Annotated[Literal["list", "get"], Field(description="What to do.")] = "list",
+        saved_filter_id: Annotated[
+            Optional[str], Field(description="Required for get.")
+        ] = None,
+    ) -> Dict[str, Any]:
+        return await run_blocking(_saved_filters, action, saved_filter_id)
 
     @mcp.tool(description=SAVED_SETS)
     async def saved_sets(

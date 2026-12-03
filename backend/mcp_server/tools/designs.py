@@ -7,7 +7,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 import polars as pl
 from pydantic import Field
 
-from .. import contacts, errors, refs, tables, vocab
+from .. import contacts, errors, presets, refs, tables, vocab
 from ..columns import canonical_expr
 from ..descriptions import (
     MERGE_DESIGN_COLUMNS,
@@ -175,7 +175,7 @@ def _materialise(df: pl.DataFrame, columns: List[str]) -> pl.DataFrame:
 
 def _query(
     run_ids: List[str],
-    filters: List[Dict[str, Any]],
+    filters: Optional[List[Dict[str, Any]]],
     columns: Optional[List[str]],
     sort: str,
     order: str,
@@ -183,11 +183,19 @@ def _query(
     offset: int,
     include_sequence: bool,
     target_contact_groups: Optional[List[Dict[str, Any]]] = None,
+    saved_filter_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     from ...filtering.engine import apply_hard_filters
 
     refs.validate_run_ids(run_ids)
-    inputs, warnings = contacts.build_inputs(run_ids, filters, target_contact_groups)
+    merged = presets.merge(
+        saved_filter_id, filters=filters, target_contact_groups=target_contact_groups
+    )
+    inputs, warnings = contacts.build_inputs(
+        run_ids, merged["filters"] or [], merged["target_contact_groups"]
+    )
+    warnings = merged["warnings"] + warnings
+    target_contact_groups = merged["target_contact_groups"]
     df = inputs.df
     if df.is_empty():
         errors.fail(
@@ -464,11 +472,22 @@ def register(mcp: Any) -> None:
             Optional[List[Dict[str, Any]]],
             Field(description=TARGET_CONTACT_GROUPS_ARG),
         ] = None,
+        saved_filter_id: Annotated[
+            Optional[str],
+            Field(
+                description=presets.PRESET_ARG.format(
+                    applies=(
+                        "Supplies only filters and target_contact_groups; the preset's "
+                        "metrics, ranking and diversity settings are not used here."
+                    )
+                )
+            ),
+        ] = None,
     ) -> Dict[str, Any]:
         return await run_blocking(
             _query,
             run_ids,
-            filters or [],
+            filters,
             columns,
             sort,
             order,
@@ -476,6 +495,7 @@ def register(mcp: Any) -> None:
             offset,
             include_sequence,
             target_contact_groups,
+            saved_filter_id,
             heavy=True,
         )
 

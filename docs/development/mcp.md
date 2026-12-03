@@ -83,7 +83,8 @@ The key is embedded in that command in plain text. The new-key panel's **Use Cla
 | `summarize_designs` | Quantiles and histograms without returning rows |
 | `rank_designs` | Multi-metric rank-based scoring with a filter cascade |
 | `select_diverse_designs` | Filter, rank, and de-duplicate by sequence; optional Saved Set |
-| `saved_sets` | List, read, create (from design keys), rename Saved Sets |
+| `saved_filters` | List a user's saved filter presets, or read one as tool arguments (read-only). Pass its id as `saved_filter_id` to `query_designs`, `rank_designs` or `select_diverse_designs` |
+| `saved_sets` | List, read, create (from design keys), rename Saved Sets. A human opens one with **Restore selection** on the Saved Sets tab |
 | `extract_sequences` | Extract sequences from structures into the derived cache |
 | `inspect_structures` | Chains, roles, sequences, `binderdash_*` interface metrics, and a tokenised structure URL |
 | `read_structure_file` | Raw structure text, size-capped. Over the cap, the error includes a download URL |
@@ -124,7 +125,9 @@ Construct rows are omitted from the tool response to avoid filling the agent con
 
 Designs without a placed tag are skipped and reported in a skip list, so an unconfigured selection is flagged explicitly instead of outputting untagged constructs. Pass `default_tag` to supply a fallback terminus for untagged designs.
 
-The MCP write scope covers read and analysis operations, Saved Sets (including creating sets from design lists), merging extra TSV/CSV columns into designs, and compute-and-cache operations (sequence extraction, structural metrics) that populate derived caches. Scanning, ingesting, deleting, and cache refresh are not exposed.
+The MCP write scope covers read and analysis operations, Saved Sets (including creating sets from design lists), merging extra TSV/CSV columns into designs, and compute-and-cache operations (sequence extraction, structural metrics) that populate derived caches. Scanning, ingesting, deleting, and cache refresh are not exposed. Saved filters (`/api/saved-filters`) are read-only over MCP: `saved_filters` lists and reads them, and `saved_filter_id` on `query_designs`, `rank_designs` and `select_diverse_designs` applies one. Creating, renaming and deleting them is left to the web UI, since they are a person's presets and an agent builds its own recipe by passing filters and metrics directly.
+
+A preset supplies defaults and anything passed explicitly wins (an explicit empty `filters` list means no filters). `run_ids` always comes from the caller, as a preset has no run scope. `query_designs` uses only the preset's filters and target-contact groups; `rank_designs` and `select_diverse_designs` also take its metrics and ranking mode, and the latter its `budget` and `alpha`. Rows the user switched off in the UI are dropped, never applied. `best_mpnn_only` and `size_buckets` have no MCP equivalent: a preset with `best_mpnn_only` set returns a `PRESET_SETTING_UNSUPPORTED` warning, because its results will differ from the same preset in the UI.
 
 ## Differences from the REST API
 

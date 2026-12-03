@@ -8,7 +8,7 @@
     </div>
 
     <FilterChainSummary
-      v-if="designsStore.selectedRunIds.length > 0 || designsStore.selectedSavedSetIds.length > 0"
+      v-if="designsStore.selectedRunIds.length > 0"
       show-edit-filters-link
     />
 
@@ -61,6 +61,16 @@
                     size="small"
                     :disabled="designsStore.selectedRunIds.length === 0"
                     @click="openMergeTableDialog('tsv')"
+                  />
+                  <Button
+                    label="Save selection as Set"
+                    icon="pi pi-bookmark"
+                    severity="secondary"
+                    size="small"
+                    :loading="savingSavedSet"
+                    :disabled="designsStore.selectedDesignCount === 0"
+                    v-tooltip.bottom="'Save the selected designs as a Saved Set (exact designs, no filter recipe)'"
+                    @click="onSaveSelectionAsSet"
                   />
                 </div>
                 <div class="flex align-items-center gap-1">
@@ -886,8 +896,39 @@
         </div>
       </div>
     </div>
-    
-    <Toast />
+
+  <Dialog
+    v-model:visible="saveSetDialogVisible"
+    modal
+    header="Save selection as Saved Set"
+    :style="{ width: 'min(28rem, 95vw)' }"
+    :closable="true"
+  >
+    <div class="save-set-field">
+      <label for="save-set-name-input">Name</label>
+      <InputText
+        id="save-set-name-input"
+        v-model="saveSetName"
+        class="save-set-input"
+        @keyup.enter="confirmSaveSelectionAsSet"
+      />
+    </div>
+    <template #footer>
+      <Button
+        label="Cancel"
+        severity="secondary"
+        outlined
+        @click="saveSetDialogVisible = false"
+      />
+      <Button
+        label="Save"
+        icon="pi pi-check"
+        :loading="savingSavedSet"
+        :disabled="!saveSetName.trim()"
+        @click="confirmSaveSelectionAsSet"
+      />
+    </template>
+  </Dialog>
 
   <Dialog
     v-model:visible="bundleConfirmVisible"
@@ -1024,15 +1065,14 @@ import SplitButton from 'primevue/splitbutton'
 import MultiSelect from 'primevue/multiselect'
 import ProgressBar from 'primevue/progressbar'
 import { useToast } from 'primevue/usetoast'
-import Toast from 'primevue/toast'
 import Dialog from 'primevue/dialog'
 import MolstarViewer from './MolstarViewer.vue'
 import TargetContactMapPanel from './TargetContactMapPanel.vue'
 import FilterChainSummary from './FilterChainSummary.vue'
 import type { MembraneData } from '../membraneOverlay'
-import { bundlesApi, designsApi, runsApi } from '../webapi'
+import { bundlesApi, designsApi, runsApi, savedSetsApi } from '../webapi'
 import type { MergeTableResponse, TagMetricsRow, TagPlacementResultRow } from '../webapi'
-import { useDesignsStore, useAppStore, useAuthStore } from '../stores'
+import { useDesignsStore, useAppStore, useAuthStore, useFilteringStore } from '../stores'
 import { buildSessionState } from '../session/sessionState'
 import type { Design } from '../types/store'
 import { PERSISTENCE_KEYS, tagPlacementKey, advRefKey } from '../persistence/keys'
@@ -1837,6 +1877,66 @@ const exportMenuItems = ref([
   { label: 'Download PDBs', icon: 'pi pi-box', command: () => onDownloadPdbs() },
   { label: 'Download FASTA (Binders)', icon: 'pi pi-file', command: () => onDownloadFasta() }
 ])
+
+// --- Save selection as a Saved Set ---------------------------------------------
+// The UI half of the MCP saved_sets(action="create") path: the exact picked designs,
+// which a filter recipe cannot express when each run needs different filters.
+const savingSavedSet = ref(false)
+const saveSetDialogVisible = ref(false)
+const saveSetName = ref('')
+/** Mirrors MAX_SAVED_SET_DESIGNS in backend/filtering/service.py. */
+const MAX_SAVED_SET_DESIGNS = 500
+
+const onSaveSelectionAsSet = async () => {
+  const selected = designsStore.selectedDesigns
+  if (selected.length === 0) return
+  if (selected.length > MAX_SAVED_SET_DESIGNS) {
+    toast.add({
+      severity: 'warn',
+      summary: 'Too many designs',
+      detail: `A Saved Set holds at most ${MAX_SAVED_SET_DESIGNS} designs; ${selected.length} are selected.`,
+      life: 6000
+    })
+    return
+  }
+  saveSetName.value = `Selection ${new Date().toLocaleString()}`
+  saveSetDialogVisible.value = true
+}
+
+const confirmSaveSelectionAsSet = async () => {
+  const selected = designsStore.selectedDesigns
+  const name = saveSetName.value.trim()
+  if (!name || selected.length === 0) return
+
+  savingSavedSet.value = true
+  try {
+    const created = await savedSetsApi.create(
+      name,
+      selected.map((d) => ({
+        run_id: String(d.run_id),
+        design_id: String(d.design_id),
+        source_path: (d as Record<string, unknown>).source_path as string | undefined
+      }))
+    )
+    await useFilteringStore().fetchSavedSets()
+    saveSetDialogVisible.value = false
+    toast.add({
+      severity: 'success',
+      summary: 'Saved Set created',
+      detail: `"${created.name}" holds ${created.diverse_set_count} design(s). Restore it from the Saved Sets tab to reload its runs and tick its designs again.`,
+      life: 6000
+    })
+  } catch (error: any) {
+    toast.add({
+      severity: 'error',
+      summary: 'Save failed',
+      detail: error?.message || 'Could not create the Saved Set',
+      life: 5000
+    })
+  } finally {
+    savingSavedSet.value = false
+  }
+}
 
 const bundleDownloading = ref(false)
 const bundleConfirmVisible = ref(false)
@@ -3755,5 +3855,14 @@ defineExpose({
   color: var(--p-text-muted-color, #6c757d);
   font-size: 0.95rem;
   font-weight: 400;
+}
+.save-set-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.save-set-input {
+  width: 100%;
 }
 </style>

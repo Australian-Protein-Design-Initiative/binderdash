@@ -14,6 +14,7 @@ import {
     EMPTY_FILTER_OPERATORS,
     STRING_FILTER_OPERATORS,
     filteringApi,
+    savedFiltersApi,
     savedSetsApi
 } from '../webapi'
 import type {
@@ -24,6 +25,7 @@ import type {
     FilteringRunRequestDto,
     FilteringRunResponseDto,
     RankingMetricDto,
+    SavedFilterDto,
     SavedSetDto,
     SizeBucketDto,
     TargetContactCoverageDto,
@@ -171,6 +173,12 @@ export const useFilteringStore = defineStore('filtering', () => {
     const savedSets = ref<SavedSetDto[]>([])
     const savedSetsLoading = ref(false)
     const savedSetsError = ref<string | null>(null)
+
+    // Saved Filters list (reusable filter recipes, independent of Saved Sets)
+    const savedFilters = ref<SavedFilterDto[]>([])
+    const savedFiltersLoading = ref(false)
+    const savedFiltersError = ref<string | null>(null)
+    const favoriteFilters = computed(() => savedFilters.value.filter((f) => f.is_favorite))
 
     // Looked up lazily (not at store-setup time) to avoid a circular-init issue: this
     // store's activeRunIds reads designsStore.selectedRunIds, and designsStore in turn
@@ -1021,6 +1029,81 @@ export const useFilteringStore = defineStore('filtering', () => {
         }
     }
 
+    // --- Saved Filters ---
+
+    const fetchSavedFilters = async () => {
+        savedFiltersLoading.value = true
+        savedFiltersError.value = null
+        try {
+            const res = await savedFiltersApi.list()
+            savedFilters.value = res.saved_filters
+        } catch (err) {
+            savedFiltersError.value =
+                err instanceof Error ? err.message : 'Failed to load saved filters'
+            console.error('Error fetching saved filters:', err)
+        } finally {
+            savedFiltersLoading.value = false
+        }
+    }
+
+    const createSavedFilter = async (name: string): Promise<SavedFilterDto> => {
+        // Raw refs, not activeFilters/activeRankingMetrics: those drop disabled rows,
+        // whereas loadRecipe() honours `enabled: false`. No run_ids/name. No ui_state
+        // either: buildSessionState() carries run references, plot state, visibleColumns
+        // and tableMultiSortMeta, which would bloat every filter and clobber the user's
+        // table layout when it is applied to a different run.
+        const params = {
+            filters: filters.value,
+            target_contact_groups: targetContactGroups.value,
+            metrics: rankingMetrics.value,
+            ranking_mode: rankingMode.value,
+            budget: budget.value,
+            alpha: alpha.value,
+            size_buckets: sizeBuckets.value,
+            apply_diversity: diversityEnabled.value,
+            best_mpnn_only: useDesignsStore().bestMpnnOnly
+        }
+        try {
+            const res = await savedFiltersApi.create(name, params)
+            await fetchSavedFilters()
+            return res
+        } catch (err) {
+            savedFiltersError.value =
+                err instanceof Error ? err.message : 'Failed to save filter'
+            console.error('Error creating saved filter:', err)
+            throw err
+        }
+    }
+
+    const updateSavedFilter = async (
+        id: string,
+        patch: { name?: string; is_favorite?: boolean }
+    ): Promise<SavedFilterDto> => {
+        try {
+            const updated = await savedFiltersApi.update(id, patch)
+            // Refetch: the server owns the favourites-first ordering.
+            await fetchSavedFilters()
+            return updated
+        } catch (err) {
+            savedFiltersError.value =
+                err instanceof Error ? err.message : 'Failed to update saved filter'
+            console.error('Error updating saved filter:', err)
+            throw err
+        }
+    }
+
+    const deleteSavedFilter = async (id: string) => {
+        try {
+            await savedFiltersApi.delete(id)
+            savedFilters.value = savedFilters.value.filter((f) => f.id !== id)
+        } catch (err) {
+            savedFiltersError.value =
+                err instanceof Error ? err.message : 'Failed to delete saved filter'
+            console.error('Error deleting saved filter:', err)
+            throw err
+        }
+    }
+
     const resetFilterSet = () => {
         filters.value = []
         targetContactGroups.value = []
@@ -1075,13 +1158,19 @@ export const useFilteringStore = defineStore('filtering', () => {
         // clearAppliedFilters resets the toggle to the fresh-UI default (off).
         diversityEnabled.value = recipe.apply_diversity !== false
 
+        // Saved Filters carry best_mpnn_only at the top level; Saved Sets nest it in
+        // ui_state (handled below).
+        if (typeof recipe.best_mpnn_only === 'boolean') {
+            useDesignsStore().bestMpnnOnly = recipe.best_mpnn_only
+        }
+
         // ui_state is optional (sets created before it, or session restore which applies
         // best_mpnn_only itself). When present — Reapply / Load filters from a Saved Set —
         // restore the Designs-table preferences that rode along at save time.
         const ui = recipe.ui_state
         if (ui && typeof ui === 'object') {
             const designsStore = useDesignsStore()
-            if (typeof ui.best_mpnn_only === 'boolean') {
+            if (typeof recipe.best_mpnn_only !== 'boolean' && typeof ui.best_mpnn_only === 'boolean') {
                 designsStore.bestMpnnOnly = ui.best_mpnn_only
             }
             if (Array.isArray(ui.sort) && ui.sort.length > 0) {
@@ -1247,6 +1336,10 @@ export const useFilteringStore = defineStore('filtering', () => {
         savedSets,
         savedSetsLoading,
         savedSetsError,
+        savedFilters,
+        savedFiltersLoading,
+        savedFiltersError,
+        favoriteFilters,
 
         // Getters
         activeRunIds,
@@ -1300,6 +1393,10 @@ export const useFilteringStore = defineStore('filtering', () => {
         fetchSavedSets,
         createSavedSet,
         deleteSavedSet,
+        fetchSavedFilters,
+        createSavedFilter,
+        updateSavedFilter,
+        deleteSavedFilter,
         resetFilterSet,
         loadRecipe,
         hydrateFromPersistence

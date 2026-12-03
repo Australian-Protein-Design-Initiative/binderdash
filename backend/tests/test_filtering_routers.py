@@ -383,6 +383,45 @@ class TestSavedSetsCrud:
         assert got.json()["design_count"] == 4
         assert got.json()["total_input"] == 10
 
+    def test_create_from_design_keys(self, api_client, sqlite_designs_repo) -> None:
+        """Save a hand-picked selection: exact designs, no filter recipe, and the
+        structure path survives so the Designs table can still show the 3D view."""
+        _seed_run()
+        resp = api_client.post(
+            "/api/saved-sets",
+            json={
+                "name": "Hand picked",
+                "design_keys": [
+                    {"run_id": "run-filt-1", "design_id": "d3"},
+                    {"run_id": "run-filt-1", "design_id": "d7"},
+                ],
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        saved_set_id = resp.json()["saved_set_id"]
+
+        rows = api_client.get(f"/api/saved-sets/{saved_set_id}/designs").json()["designs"]
+        assert [r["design_id"] for r in rows] == ["d3", "d7"]
+        assert all(r["in_diverse_set"] for r in rows)
+        assert [r["final_rank"] for r in rows] == [1, 2]
+        assert rows[0]["metrics"]["pdb_file"] == FIXTURE_PDB.name
+
+        recipe = api_client.get(f"/api/saved-sets/{saved_set_id}").json()["filter_params"]
+        assert recipe["source"] == "mcp_create"
+
+    def test_create_with_unknown_design_returns_404(
+        self, api_client, sqlite_designs_repo
+    ) -> None:
+        _seed_run()
+        resp = api_client.post(
+            "/api/saved-sets",
+            json={
+                "name": "Bad",
+                "design_keys": [{"run_id": "run-filt-1", "design_id": "nope"}],
+            },
+        )
+        assert resp.status_code == 404
+
     def test_get_missing_returns_404(self, api_client, sqlite_designs_repo) -> None:
         resp = api_client.get("/api/saved-sets/does-not-exist")
         assert resp.status_code == 404
@@ -449,6 +488,79 @@ class TestSavedSetsCrud:
     def test_download_missing_returns_404(self, api_client, sqlite_designs_repo) -> None:
         resp = api_client.get("/api/saved-sets/does-not-exist/download")
         assert resp.status_code == 404
+
+
+class TestSavedFilters:
+    PARAMS = {"filters": [{"column": "Binder_RMSD", "operator": "<", "threshold": 2.8}]}
+
+    def _create(self, api_client, name: str = "Tight RMSD") -> Dict[str, Any]:
+        resp = api_client.post("/api/saved-filters", json={"name": name, "params": self.PARAMS})
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    def test_create_strips_name_and_roundtrips_params(
+        self, api_client, sqlite_designs_repo
+    ) -> None:
+        created = self._create(api_client, "  Tight RMSD  ")
+        assert created["name"] == "Tight RMSD"
+        assert created["is_favorite"] is False
+        assert created["params"] == self.PARAMS
+        assert api_client.get("/api/saved-filters").json()["saved_filters"] == [created]
+
+    def test_list_orders_favourites_first_then_newest(
+        self, api_client, sqlite_designs_repo
+    ) -> None:
+        a, b, c = (self._create(api_client, n) for n in ("a", "b", "c"))
+        patched = api_client.patch(f"/api/saved-filters/{a['id']}", json={"is_favorite": True})
+        assert patched.status_code == 200, patched.text
+        names = [f["name"] for f in api_client.get("/api/saved-filters").json()["saved_filters"]]
+        assert names == ["a", "c", "b"]
+
+    def test_rename_and_favourite_toggle(self, api_client, sqlite_designs_repo) -> None:
+        fid = self._create(api_client)["id"]
+        renamed = api_client.patch(f"/api/saved-filters/{fid}", json={"name": " New "})
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()["name"] == "New"
+        assert renamed.json()["is_favorite"] is False
+
+        on = api_client.patch(f"/api/saved-filters/{fid}", json={"is_favorite": True}).json()
+        assert on["is_favorite"] is True
+        assert on["name"] == "New"
+        off = api_client.patch(f"/api/saved-filters/{fid}", json={"is_favorite": False}).json()
+        assert off["is_favorite"] is False
+
+    def test_delete(self, api_client, sqlite_designs_repo) -> None:
+        fid = self._create(api_client)["id"]
+        assert api_client.delete(f"/api/saved-filters/{fid}").status_code == 200
+        assert api_client.delete(f"/api/saved-filters/{fid}").status_code == 404
+        assert api_client.get("/api/saved-filters").json()["saved_filters"] == []
+
+    def test_missing_id_returns_404(self, api_client, sqlite_designs_repo) -> None:
+        assert api_client.patch("/api/saved-filters/nope", json={"name": "X"}).status_code == 404
+        assert (
+            api_client.patch("/api/saved-filters/nope", json={"is_favorite": True}).status_code
+            == 404
+        )
+        assert api_client.delete("/api/saved-filters/nope").status_code == 404
+
+    def test_empty_name_returns_400(self, api_client, sqlite_designs_repo) -> None:
+        for name in ("", "   "):
+            resp = api_client.post("/api/saved-filters", json={"name": name, "params": {}})
+            assert resp.status_code == 400
+        fid = self._create(api_client)["id"]
+        resp = api_client.patch(f"/api/saved-filters/{fid}", json={"name": "   "})
+        assert resp.status_code == 400
+
+    def test_disabled_repository_returns_400(self, api_client) -> None:
+        # The app lifespan installs a sqlite repo, so swap the noop one in explicitly.
+        from backend.persistence.factory import set_designs_repository
+        from backend.persistence.noop_repo import NoopDesignsRepository
+
+        set_designs_repository(NoopDesignsRepository())
+        resp = api_client.post("/api/saved-filters", json={"name": "X", "params": {}})
+        assert resp.status_code == 400
+        assert "DATABASE" in resp.json()["detail"]
+        assert api_client.get("/api/saved-filters").json()["saved_filters"] == []
 
 
 class TestColumnProjection:

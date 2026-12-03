@@ -7,12 +7,11 @@ import { defineStore } from 'pinia'
 import { ref, shallowRef, computed, watch, nextTick } from 'vue'
 import type { DataTableSortMeta } from 'primevue/datatable'
 import { localeComparator, resolveFieldData, sort } from '@primeuix/utils/object'
-import { designsApi, savedSetsApi } from '../webapi'
-import type { SavedSetDesignRowDto } from '../webapi'
+import { designsApi } from '../webapi'
 import { PERSISTENCE_KEYS } from '../persistence/keys'
 import { kvGet, kvSet } from '../persistence/store'
 import type { Design, ColumnConfig, StructureInfo } from '../types/store'
-import { buildDesignKey, designDedupeKey } from '../utils/designKey'
+import { buildDesignKey } from '../utils/designKey'
 import { useFilteringStore } from './filtering'
 import {
     scoreColumnConfigsForTable,
@@ -76,15 +75,8 @@ export const useDesignsStore = defineStore('designs', () => {
     const selectedRunIds = ref<string[]>([]) // Track selected run IDs for filtering
     /** Sorted join of run ids last successfully loaded into `designs`. */
     const loadedRunIdsSignature = ref<string>('')
-    // Saved Sets selected for inclusion alongside Runs (plan §7A.4/§7A.5) — Sets show
-    // frozen-snapshot data (§7A.3), merged into the same `designs` pool, deduped against
-    // any live-selected Run that also contains the same design.
-    const selectedSavedSetIds = ref<string[]>([])
-    /** Sorted join of saved-set ids last successfully merged into `designs`. */
-    const loadedSavedSetIdsSignature = ref<string>('')
     let fetchSeq = 0
     let selectionDebounceTimer: ReturnType<typeof setTimeout> | null = null
-    let savedSetSelectionDebounceTimer: ReturnType<typeof setTimeout> | null = null
     const SELECTION_DEBOUNCE_MS = 200
 
     function runIdsSignature(runIds: string[]): string {
@@ -246,23 +238,18 @@ export const useDesignsStore = defineStore('designs', () => {
     }
 
     const columnsForSelectedRuns = computed((): ColumnConfig[] => {
-        if (selectedRunIds.value.length === 0 && selectedSavedSetIds.value.length === 0) return []
+        if (selectedRunIds.value.length === 0) return []
         const parts: Design[] = []
         for (const id of selectedRunIds.value) {
             const rows = designsByRun.value.get(id)
             if (rows?.length) parts.push(...rows)
         }
-        // Saved-Set-sourced rows (plan §7A) aren't grouped under a selected live run_id
-        // in designsByRun when their own run isn't also live-selected — pull them in via
-        // their provenance marker so column inference still covers Set-only columns.
-        if (selectedSavedSetIds.value.length > 0) {
-            for (const d of designs.value) {
-                if ((d as Record<string, unknown>).__source_saved_set_id != null) parts.push(d)
-            }
-        }
         if (parts.length === 0) return []
         const cols = buildColumnsFromData(parts)
-        if (useFilteringStore().rankedDesigns?.size) {
+        if (
+            useFilteringStore().rankedDesigns?.size ||
+            parts.some((d) => (d as Record<string, unknown>)[BINDERDASH_RANKING_FIELD] != null)
+        ) {
             return insertBinderdashRankingColumn(cols)
         }
         return cols
@@ -378,14 +365,9 @@ export const useDesignsStore = defineStore('designs', () => {
         }
 
         // Filter by selected run IDs (defensive; payload is usually already scoped).
-        // Rows sourced from a selected Saved Set (plan §7A — see fetchDesignsForSelection
-        // in this file) carry __source_saved_set_id and are exempt: their run_id is the
-        // *originating* run, which may not itself be live-selected in Select Runs.
-        if (selectedRunIds.value.length > 0 || selectedSavedSetIds.value.length > 0) {
+        if (selectedRunIds.value.length > 0) {
             const idSet = new Set(selectedRunIds.value.map(String))
-            filtered = filtered.filter(design =>
-                idSet.has(String(design.run_id)) || (design as Record<string, unknown>).__source_saved_set_id != null
-            )
+            filtered = filtered.filter(design => idSet.has(String(design.run_id)))
         } else {
             filtered = []
         }
@@ -731,7 +713,6 @@ export const useDesignsStore = defineStore('designs', () => {
         const keys = filteringStore.passingDesignKeys
         const idSet = new Set(selectedRunIds.value.map(String))
         const pool = designs.value.filter((design) => {
-            if ((design as Record<string, unknown>).__source_saved_set_id != null) return false
             if (!idSet.has(String(design.run_id))) return false
             if (keys && !keys.has(buildDesignKey(design))) return false
             return true
@@ -888,118 +869,12 @@ export const useDesignsStore = defineStore('designs', () => {
         await fetchDesignsForRuns(selectedRunIds.value)
     }
 
-    /**
-     * Convert one Saved Set's frozen design rows (see plan §7A.3 — snapshot data,
-     * not rejoined against live run data) into Design-shaped rows, tagged with
-     * provenance markers so the UI can show which Set a row came from.
-     */
-    function savedSetRowsToDesigns(rows: SavedSetDesignRowDto[], savedSetId: string, savedSetName: string): Design[] {
-        return rows.map((row) => ({
-            ...row.metrics,
-            run_id: row.run_id,
-            design_id: row.design_id,
-            source_path: row.source_path ?? undefined,
-            final_rank: row.final_rank ?? undefined,
-            quality_score: row.quality_score ?? undefined,
-            in_diverse_set: row.in_diverse_set,
-            __source_saved_set_id: savedSetId,
-            __source_saved_set_name: savedSetName,
-        } as unknown as Design))
-    }
-
-    /**
-     * Load the raw design pool from the union of selected Runs + selected Saved Sets
-     * (plan §7A "Redesign: Unifying Designs-Tab Filters With the Filtering Tab").
-     *
-     * Runs go through the existing `fetchDesignsForRuns` (untouched — that function
-     * already owns row/column setup for the live-run path). Saved Sets are fetched
-     * separately and merged in afterwards, deduped per §7A.5: a design present via
-     * both a live-selected Run and a selected Set keeps the live Run's version.
-     */
-    const fetchDesignsForSelection = async (runIds: string[], savedSetIds: string[]) => {
-        await fetchDesignsForRuns(runIds)
-
-        if (savedSetIds.length === 0) {
-            loadedSavedSetIdsSignature.value = ''
-            return
-        }
-
-        const filteringStore = useFilteringStore()
-        const liveKeys = new Set(
-            designs.value.map((d) => designDedupeKey(d.run_id, d.design_id, (d as Record<string, unknown>).source_path as string | undefined))
-        )
-
-        // First-seen-in-selection-order wins between two Sets with no live Run in
-        // view for that key (plan §7A.5 — explicitly left as a low-stakes, undecided
-        // tiebreak; this is the accepted default).
-        const seenSetKeys = new Set<string>()
-        const setRows: Design[] = []
-        for (const savedSetId of savedSetIds) {
-            let savedSetName = filteringStore.savedSets.find((s) => s.id === savedSetId)?.name
-            if (savedSetName == null) {
-                try {
-                    const detail = await savedSetsApi.get(savedSetId)
-                    savedSetName = detail.name
-                } catch (err) {
-                    console.error(`Error fetching saved set ${savedSetId} details:`, err)
-                    savedSetName = savedSetId
-                }
-            }
-            try {
-                const { designs: rows } = await savedSetsApi.getDesigns(savedSetId)
-                for (const design of savedSetRowsToDesigns(rows, savedSetId, savedSetName)) {
-                    const key = designDedupeKey(design.run_id, design.design_id, (design as Record<string, unknown>).source_path as string | undefined)
-                    if (liveKeys.has(key) || seenSetKeys.has(key)) continue
-                    seenSetKeys.add(key)
-                    setRows.push(design)
-                }
-            } catch (err) {
-                console.error(`Error fetching designs for saved set ${savedSetId}:`, err)
-            }
-        }
-
-        if (setRows.length === 0) {
-            loadedSavedSetIdsSignature.value = [...savedSetIds].sort().join('|')
-            return
-        }
-
-        const hadVisibleColumns = visibleColumns.value.length > 0
-        const merged = withRowKeys([...designs.value, ...setRows])
-        designs.value = merged
-        rebuildDesignsByRun(merged)
-        loadedSavedSetIdsSignature.value = [...savedSetIds].sort().join('|')
-
-        // Re-run column inference over the merged pool so Set-only columns show up.
-        await nextTick()
-        columns.value = buildColumnsFromData(merged)
-
-        // Mirrors fetchDesignsForRuns' first-load defaulting: if nothing was visible yet
-        // (e.g. a Set was selected with zero live Runs, so fetchDesignsForRuns([]) never
-        // set defaults), pick the same sensible default column set.
-        if (!hadVisibleColumns) {
-            const sample = sampleDesignsForColumnInference(merged)
-            const defaultColumns = ['design_id', 'project_id', 'run_name', 'method']
-            if (sample.some(d => Object.prototype.hasOwnProperty.call(d, 'good'))) {
-                defaultColumns.push('good')
-            }
-            if (sample.some(d => 'Length' in d && d['Length'] != null)) {
-                defaultColumns.push('Length')
-            }
-            defaultVisibleScoreColumnFields().forEach(scoreCol => {
-                if (sample.some(d => scoreCol in d && d[scoreCol] != null)) {
-                    defaultColumns.push(scoreCol)
-                }
-            })
-            visibleColumns.value = defaultColumns
-        }
-    }
-
     const flushSelectedRunIds = async (): Promise<void> => {
         if (selectionDebounceTimer) {
             clearTimeout(selectionDebounceTimer)
             selectionDebounceTimer = null
         }
-        await fetchDesignsForSelection(selectedRunIds.value, selectedSavedSetIds.value)
+        await fetchDesignsForRuns(selectedRunIds.value)
     }
 
     const ensureDesignsForCurrentSelection = async (): Promise<void> => {
@@ -1090,47 +965,13 @@ export const useDesignsStore = defineStore('designs', () => {
         }
 
         if (runIds.length === 0) {
-            void fetchDesignsForSelection([], selectedSavedSetIds.value)
+            void fetchDesignsForRuns([])
             return
         }
 
         selectionDebounceTimer = setTimeout(() => {
             selectionDebounceTimer = null
-            void fetchDesignsForSelection(runIds, selectedSavedSetIds.value)
-        }, SELECTION_DEBOUNCE_MS)
-    }
-
-    /**
-     * Setter for `selectedSavedSetIds`, mirroring `setSelectedRunIds`'s debounce
-     * convention (own timer, so a Sets-only change doesn't cancel an in-flight
-     * Runs-selection debounce or vice versa). Triggers the combined Runs+Sets
-     * reload (see plan §7A.4 — Select Runs handles inclusion of both).
-     */
-    const setSelectedSavedSetIds = (savedSetIds: string[]) => {
-        const previousSignature = [...selectedSavedSetIds.value].sort().join('|')
-        const nextSignature = [...savedSetIds].sort().join('|')
-        selectedSavedSetIds.value = savedSetIds
-
-        if (
-            nextSignature === previousSignature &&
-            nextSignature === loadedSavedSetIdsSignature.value
-        ) {
-            return
-        }
-
-        if (savedSetSelectionDebounceTimer) {
-            clearTimeout(savedSetSelectionDebounceTimer)
-            savedSetSelectionDebounceTimer = null
-        }
-
-        if (savedSetIds.length === 0) {
-            void fetchDesignsForSelection(selectedRunIds.value, [])
-            return
-        }
-
-        savedSetSelectionDebounceTimer = setTimeout(() => {
-            savedSetSelectionDebounceTimer = null
-            void fetchDesignsForSelection(selectedRunIds.value, savedSetIds)
+            void fetchDesignsForRuns(runIds)
         }, SELECTION_DEBOUNCE_MS)
     }
 
@@ -1316,7 +1157,6 @@ export const useDesignsStore = defineStore('designs', () => {
         setSelectionFromDesigns,
         resolveSelectedDesigns,
         selectedRunIds,
-        selectedSavedSetIds,
         bestMpnnOnly,
         columns,
         columnsForSelectedRuns,
@@ -1340,7 +1180,6 @@ export const useDesignsStore = defineStore('designs', () => {
         // Actions
         fetchDesigns,
         fetchDesignsForRuns,
-        fetchDesignsForSelection,
         flushSelectedRunIds,
         ensureDesignsForCurrentSelection,
         toggleBestMpnnOnly,
@@ -1352,7 +1191,6 @@ export const useDesignsStore = defineStore('designs', () => {
         navigateStructure,
         clearDesigns,
         setSelectedRunIds,
-        setSelectedSavedSetIds,
         viewDesign,
         getCurrentRowPosition,
         extractFilename,

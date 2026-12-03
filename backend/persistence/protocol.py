@@ -355,6 +355,33 @@ class DesignsRepository(Protocol):
     def list_saved_set_designs(self, saved_set_id: str) -> List[Dict[str, Any]]:
         ...
 
+    def create_saved_filter(
+        self, *, filter_id: str, name: str, created_at: str, params: Dict[str, Any]
+    ) -> None:
+        ...
+
+    def list_saved_filters(self) -> List[Dict[str, Any]]:
+        """Favourites first, then newest first. Rows: id, name, created_at,
+        is_favorite (bool), params (dict).
+        """
+        ...
+
+    def get_saved_filter(self, filter_id: str) -> Optional[Dict[str, Any]]:
+        ...
+
+    def update_saved_filter(
+        self,
+        filter_id: str,
+        *,
+        name: Optional[str] = None,
+        is_favorite: Optional[bool] = None,
+    ) -> bool:
+        """Set only the non-None fields. False when the id does not exist."""
+        ...
+
+    def delete_saved_filter(self, filter_id: str) -> bool:
+        ...
+
 
 def design_dedupe_key(design_id: str, source_path: Optional[str]) -> str:
     return f"{design_id}\x1f{source_path or ''}"

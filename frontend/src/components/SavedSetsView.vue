@@ -3,9 +3,9 @@
     <div class="panel-header">
       <h2>Saved Sets</h2>
       <p class="hint">
-        Manage Saved Sets: view their designs, rename, delete, download a ZIP, or reapply their
-        filter recipe to build a new set. To include a Set in the Designs table, use
-        <strong>Select Runs</strong> instead — this tab is for management only.
+        Restore a Set to load its runs and tick its designs in the Designs table, or add it to
+        the current selection. You can also view its designs, rename, delete, download a ZIP, or
+        load its filter recipe into the Filtering tab (hand-picked sets have none).
       </p>
     </div>
 

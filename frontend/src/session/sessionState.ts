@@ -60,7 +60,6 @@ export function buildSessionState(): SessionStateDto {
             .filter((m: any) => m?.field)
             .map((m: any) => ({ field: String(m.field), order: Number(m.order ?? 1) })),
         best_mpnn_only: designs.bestMpnnOnly,
-        saved_set_ids: [...(designs.selectedSavedSetIds ?? [])],
         filtering: {
             filters: JSON.parse(JSON.stringify(filtering.filters ?? [])),
             target_contact_groups: JSON.parse(

@@ -259,11 +259,25 @@ For custom analysis, prefer `GET /api/designs` or `GET /api/runs/{run_id}/table`
 | Method | Path | Description |
 | ------ | ---- | ----------- |
 | `GET` | `/api/saved-sets` | List all saved sets |
+| `POST` | `/api/saved-sets` | Save an explicit `{name, design_keys}` selection as a set (no filter recipe; at most 500 designs) |
 | `GET` | `/api/saved-sets/{id}` | One saved set's metadata |
 | `GET` | `/api/saved-sets/{id}/designs` | Full ranked design table for the set (see below) |
 | `PATCH` | `/api/saved-sets/{id}` | Rename (the only allowed mutation; sets are otherwise immutable snapshots) |
 | `DELETE` | `/api/saved-sets/{id}` | Delete |
 | `GET` | `/api/saved-sets/{id}/download` | ZIP: the standard [design bundle](download-bundles.md) containing ranked rows, structures, and the saved UI state |
+
+A set records *which designs*, not a view of them. The UI restores one by selecting its members' runs and ticking those designs in the Designs table, so the rows you get back are the live cached designs rather than the set's stored metrics snapshot. The snapshot is still what `/designs` and `/download` return, so a set remains readable after its runs change.
+
+### Saved Filters
+
+A filter recipe saved on its own, with no designs attached: hard filters, target-contact groups, ranking metrics and mode, diversity budget and alpha, size buckets. `params` is a serialized [filtering run request](#filtering) minus `run_ids` and `name`, so the same recipe applies to any run selection. Favourites appear in the Presets dropdown at the top of the Filtering tab.
+
+| Method | Path | Description |
+| ------ | ---- | ----------- |
+| `GET` | `/api/saved-filters` | List all saved filters, favourites first then newest first |
+| `POST` | `/api/saved-filters` | Create from `{name, params}` |
+| `PATCH` | `/api/saved-filters/{id}` | Rename and/or set the favourite flag (`{name?, is_favorite?}`) |
+| `DELETE` | `/api/saved-filters/{id}` | Delete |
 
 ### Download bundles
 

@@ -250,6 +250,7 @@ import Column from 'primevue/column'
 import Tag from 'primevue/tag'
 import Message from 'primevue/message'
 import { useToast } from 'primevue/usetoast'
+import { useConfirm } from 'primevue/useconfirm'
 import { apiKeysApi, parseApiTimestamp } from '../webapi'
 import type { ApiKeyDto, CreatedApiKeyDto } from '../webapi'
 import { useAuthStore } from '../stores/auth'
@@ -259,6 +260,7 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToast()
+const confirm = useConfirm()
 const authStore = useAuthStore()
 
 const keys = ref<ApiKeyDto[]>([])
@@ -403,10 +405,18 @@ async function createKey() {
   }
 }
 
-async function confirmRevoke(key: ApiKeyDto) {
-  // No ConfirmationService registered in the app — plain window.confirm matches
-  // the pattern already used for saved-set deletion (SavedSetsList.vue).
-  if (!window.confirm(`Revoke API key "${key.name}"? Any client using it will stop working immediately.`)) return
+function confirmRevoke(key: ApiKeyDto) {
+  confirm.require({
+    header: 'Revoke API key',
+    message: `Revoke API key "${key.name}"? Any client using it will stop working immediately.`,
+    icon: 'pi pi-exclamation-triangle',
+    rejectProps: { label: 'Cancel', severity: 'secondary', outlined: true },
+    acceptProps: { label: 'Revoke', severity: 'danger' },
+    accept: () => doRevoke(key)
+  })
+}
+
+async function doRevoke(key: ApiKeyDto) {
   revokingId.value = key.id
   try {
     await apiKeysApi.revoke(key.id)

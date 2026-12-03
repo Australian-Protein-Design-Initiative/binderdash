@@ -915,6 +915,19 @@ export interface SavedSetListResponseDto {
     saved_sets: SavedSetDto[]
 }
 
+export interface SavedFilterDto {
+    id: string
+    name: string
+    created_at: string
+    is_favorite: boolean
+    /** Filter-builder recipe (no run_ids/name/ui_state); consumed by filteringStore.loadRecipe. */
+    params: Record<string, any>
+}
+
+export interface SavedFilterListResponseDto {
+    saved_filters: SavedFilterDto[]
+}
+
 export interface SavedSetDesignRowDto {
     design_id: string
     run_id: string
@@ -1207,9 +1220,54 @@ export const filteringApi = {
     }
 }
 
+export const savedFiltersApi = {
+    async list(): Promise<SavedFilterListResponseDto> {
+        return await apiRequest<SavedFilterListResponseDto>(`${API_BASE}/api/saved-filters`, {
+            requireAuth: true
+        })
+    },
+
+    async create(name: string, params: Record<string, any>): Promise<SavedFilterDto> {
+        return await apiRequest<SavedFilterDto>(`${API_BASE}/api/saved-filters`, {
+            method: 'POST',
+            body: JSON.stringify({ name, params }),
+            requireAuth: true
+        })
+    },
+
+    async update(
+        id: string,
+        patch: { name?: string; is_favorite?: boolean }
+    ): Promise<SavedFilterDto> {
+        const enc = encodeURIComponent(id)
+        return await apiRequest<SavedFilterDto>(`${API_BASE}/api/saved-filters/${enc}`, {
+            method: 'PATCH',
+            body: JSON.stringify(patch),
+            requireAuth: true
+        })
+    },
+
+    async delete(id: string): Promise<{ ok: boolean }> {
+        const enc = encodeURIComponent(id)
+        return await apiRequest<{ ok: boolean }>(`${API_BASE}/api/saved-filters/${enc}`, {
+            method: 'DELETE',
+            requireAuth: true
+        })
+    }
+}
+
 export const savedSetsApi = {
     async list(): Promise<SavedSetListResponseDto> {
         return await apiRequest<SavedSetListResponseDto>(`${API_BASE}/api/saved-sets`, {
+            requireAuth: true
+        })
+    },
+
+    /** Persist a hand-picked design selection as a Saved Set (no filter recipe). */
+    async create(name: string, designKeys: DesignKeyDto[]): Promise<FilteringRunResponseDto> {
+        return await apiRequest<FilteringRunResponseDto>(`${API_BASE}/api/saved-sets`, {
+            method: 'POST',
+            body: JSON.stringify({ name, design_keys: designKeys }),
             requireAuth: true
         })
     },
@@ -1572,6 +1630,7 @@ export default {
     plots: plotsApi,
     filtering: filteringApi,
     savedSets: savedSetsApi,
+    savedFilters: savedFiltersApi,
     auth: authApi,
     apiKeys: apiKeysApi,
     desktop: desktopApi,

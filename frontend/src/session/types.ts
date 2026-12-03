@@ -50,7 +50,8 @@ export interface SessionStateDto {
     visible_columns: string[]
     sort: SessionSortDto[]
     best_mpnn_only?: boolean | null
-    saved_set_ids: string[]
+    /** Legacy: no longer written; old bundles may still carry it. */
+    saved_set_ids?: string[]
     filtering: Record<string, any>
     plots: Record<string, any>
     saved_set_id?: string | null

@@ -8,6 +8,7 @@ import Tab from 'primevue/tab'
 import TabPanels from 'primevue/tabpanels'
 import TabPanel from 'primevue/tabpanel'
 import Toast from 'primevue/toast'
+import ConfirmDialog from 'primevue/confirmdialog'
 import { useToast } from 'primevue/usetoast'
 import RunsView from './components/DesignsView.vue'
 import PrepareSequencesView from './components/PrepareSequencesView.vue'
@@ -43,7 +44,7 @@ const onIngestComplete = async (): Promise<void> => {
 }
 
 // Tab `value`s with a matching Tab in the TabList below.
-const TAB_IDS = ['designs', 'plots', 'filtering', 'saved-sets', 'seq-prep', 'select-runs', 'ingest'] as const
+const TAB_IDS = ['designs', 'plots', 'filtering', 'seq-prep', 'select-runs', 'saved-sets', 'ingest'] as const
 // "Overlay" views have a TabPanel but deliberately no matching Tab — PrimeVue's
 // TabPanel renders on `equals(d_value, value)` alone (verified in
 // node_modules/primevue/tabpanel), so this swaps the panel area without a nav
@@ -262,12 +263,6 @@ const shouldShowLoading = computed(() => {
                 <span>Filtering</span>
               </span>
             </Tab>
-            <Tab value="saved-sets">
-              <span class="binderdash-tab-label">
-                <i class="pi pi-bookmark" aria-hidden="true" />
-                <span>Saved Sets</span>
-              </span>
-            </Tab>
             <Tab value="seq-prep">
               <span class="binderdash-tab-label">
                 <svg
@@ -288,6 +283,12 @@ const shouldShowLoading = computed(() => {
               <span class="binderdash-tab-label">
                 <i class="pi pi-list-check" aria-hidden="true" />
                 <span>Select Runs</span>
+              </span>
+            </Tab>
+            <Tab value="saved-sets">
+              <span class="binderdash-tab-label">
+                <i class="pi pi-bookmark" aria-hidden="true" />
+                <span>Saved Sets</span>
               </span>
             </Tab>
             <Tab value="ingest">
@@ -340,6 +341,8 @@ const shouldShowLoading = computed(() => {
     </template>
 
     <Toast />
+    <!-- Mounted once for the whole app: every useConfirm() caller renders through this. -->
+    <ConfirmDialog />
   </div>
 </template>
 

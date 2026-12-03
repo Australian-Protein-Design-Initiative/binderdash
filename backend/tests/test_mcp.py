@@ -1014,3 +1014,164 @@ class TestTargetContacts:
                         ],
                     },
                 )
+
+
+def _add_saved_filter(seeded, name: str, params: dict, favourite: bool = False) -> str:
+    from backend.filtering.service import create_saved_filter, update_saved_filter
+
+    # The app's repository is the singleton the lifespan opened on the seeded database.
+    saved = create_saved_filter(name, params)
+    if favourite:
+        update_saved_filter(saved.id, None, True)
+    return saved.id
+
+
+PRESET = {
+    "filters": [
+        {"column": "iptm", "operator": ">", "threshold": 0.9},
+        {"column": "iptm", "operator": ">", "threshold": 0.99, "enabled": False},
+    ],
+    "metrics": [
+        {"column": "iptm", "weight": 1, "higher_is_better": True},
+        {"column": "pae_interaction", "weight": 1, "higher_is_better": False, "enabled": False},
+    ],
+    "ranking_mode": "simple",
+    "budget": 5,
+    "alpha": 0.2,
+    "apply_diversity": True,
+}
+
+
+class TestSavedFilters:
+    async def test_list_summarises_enabled_rows_favourites_first(
+        self, app, seeded, designs_loaded
+    ):
+        _add_saved_filter(seeded, "plain", {"filters": []})
+        _add_saved_filter(seeded, "starred", PRESET, favourite=True)
+        async with mcp_client(app, seeded["token"]) as client:
+            result = await client.call_tool("saved_filters", {})
+        listed = result.data["saved_filters"]
+        assert [f["name"] for f in listed] == ["starred", "plain"]
+        starred = listed[0]
+        assert starred["is_favorite"] is True
+        assert (starred["filter_count"], starred["metric_count"]) == (1, 1)
+        assert starred["ranking_mode"] == "simple"
+        assert (starred["budget"], starred["alpha"], starred["apply_diversity"]) == (5, 0.2, True)
+
+    async def test_get_returns_arguments_with_disabled_rows_removed(
+        self, app, seeded, designs_loaded
+    ):
+        params = {
+            **PRESET,
+            "target_contact_groups": [
+                {
+                    "target_key": "t",
+                    "run_ids": ["old"],
+                    "filters": [{"residues": ["A1"], "enabled": False}],
+                }
+            ],
+        }
+        filter_id = _add_saved_filter(seeded, "p", params)
+        async with mcp_client(app, seeded["token"]) as client:
+            result = await client.call_tool(
+                "saved_filters", {"action": "get", "saved_filter_id": filter_id}
+            )
+        assert result.data["filters"] == [{"column": "iptm", "operator": ">", "threshold": 0.9}]
+        assert [m["column"] for m in result.data["metrics"]] == ["iptm"]
+        assert result.data["target_contact_groups"] == []
+        assert result.data["budget"] == 5
+
+    async def test_unknown_id_is_an_error(self, app, seeded, designs_loaded):
+        with pytest.raises(Exception, match="DESIGN_NOT_FOUND"):
+            async with mcp_client(app, seeded["token"]) as client:
+                await client.call_tool(
+                    "saved_filters", {"action": "get", "saved_filter_id": "nope"}
+                )
+        with pytest.raises(Exception, match="DESIGN_NOT_FOUND"):
+            async with mcp_client(app, seeded["token"]) as client:
+                await client.call_tool(
+                    "rank_designs", {"run_ids": ["bc"], "saved_filter_id": "nope"}
+                )
+
+    async def test_rank_designs_takes_filters_and_metrics_from_the_preset(
+        self, app, seeded, designs_loaded
+    ):
+        filter_id = _add_saved_filter(seeded, "p", PRESET)
+        async with mcp_client(app, seeded["token"]) as client:
+            result = await client.call_tool(
+                "rank_designs", {"run_ids": ["bc"], "saved_filter_id": filter_id}
+            )
+        assert result.data["passing_filters"] == 1
+        assert [m["column"] for m in result.data["metrics_resolved"]] == ["iptm"]
+
+    async def test_a_disabled_preset_filter_is_not_applied(self, app, seeded, designs_loaded):
+        # Applied, the disabled iptm > 0.99 row would reject every design.
+        filter_id = _add_saved_filter(
+            seeded,
+            "p",
+            {
+                "filters": [{"column": "iptm", "operator": ">", "threshold": 0.99, "enabled": False}],
+                "metrics": [{"column": "iptm", "weight": 1, "higher_is_better": True}],
+            },
+        )
+        async with mcp_client(app, seeded["token"]) as client:
+            ranked = await client.call_tool(
+                "rank_designs", {"run_ids": ["bc"], "saved_filter_id": filter_id}
+            )
+            queried = await client.call_tool(
+                "query_designs", {"run_ids": ["bc"], "saved_filter_id": filter_id}
+            )
+        assert ranked.data["passing_filters"] == 2
+        assert queried.data["total_matching"] == 2
+
+    async def test_explicit_arguments_override_the_preset(self, app, seeded, designs_loaded):
+        filter_id = _add_saved_filter(seeded, "p", PRESET)
+        async with mcp_client(app, seeded["token"]) as client:
+            result = await client.call_tool(
+                "rank_designs",
+                {
+                    "run_ids": ["bc"],
+                    "saved_filter_id": filter_id,
+                    "filters": [],
+                    "metrics": [{"column": "pae_interaction", "higher_is_better": False}],
+                },
+            )
+        assert result.data["passing_filters"] == 2
+        assert [m["column"] for m in result.data["metrics_resolved"]] == ["pae_interaction"]
+
+    async def test_diverse_takes_budget_from_the_preset_unless_overridden(
+        self, app, seeded, designs_loaded
+    ):
+        filter_id = _add_saved_filter(seeded, "p", {**PRESET, "budget": 1, "filters": []})
+        async with mcp_client(app, seeded["token"]) as client:
+            from_preset = await client.call_tool(
+                "select_diverse_designs", {"run_ids": ["bc"], "saved_filter_id": filter_id}
+            )
+            overridden = await client.call_tool(
+                "select_diverse_designs",
+                {"run_ids": ["bc"], "saved_filter_id": filter_id, "budget": 2},
+            )
+        assert from_preset.data["budget"] == 1
+        assert overridden.data["budget"] == 2
+
+    async def test_no_metric_anywhere_is_an_error(self, app, seeded, designs_loaded):
+        filter_id = _add_saved_filter(seeded, "p", {"filters": []})
+        with pytest.raises(Exception, match="NO_RANKABLE_METRICS"):
+            async with mcp_client(app, seeded["token"]) as client:
+                await client.call_tool(
+                    "rank_designs", {"run_ids": ["bc"], "saved_filter_id": filter_id}
+                )
+
+    async def test_best_mpnn_only_is_warned_about_not_ignored(
+        self, app, seeded, designs_loaded
+    ):
+        filter_id = _add_saved_filter(seeded, "p", {**PRESET, "best_mpnn_only": True})
+        async with mcp_client(app, seeded["token"]) as client:
+            ranked = await client.call_tool(
+                "rank_designs", {"run_ids": ["bc"], "saved_filter_id": filter_id}
+            )
+            queried = await client.call_tool(
+                "query_designs", {"run_ids": ["bc"], "saved_filter_id": filter_id}
+            )
+        for result in (ranked, queried):
+            assert "PRESET_SETTING_UNSUPPORTED" in {w["code"] for w in result.data["warnings"]}

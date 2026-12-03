@@ -18,7 +18,7 @@ Other server files do not need backups: bundle downloads are created in a tempor
 
 Some data exists only in the database and cannot be reconstructed from run folders:
 
-- Saved Sets and their frozen design lists.
+- Saved Sets and their frozen design lists, and saved filter recipes.
 - Per-design annotations made in the UI or via the API/MCP (`tag` and `good` flags, short names, edited sequences and binder chains, and columns merged from extra TSV/CSV files).
 - Users, login identities, and API keys (keys are stored as SHA-256 hashes, so clients must create new keys if this table is lost).
 

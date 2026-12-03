@@ -20,6 +20,7 @@ from .routers import files as files_routes
 from .routers import filtering as filtering_routes
 from .routers import plots as plots_routes
 from .routers import runs as runs_routes
+from .routers import saved_filters as saved_filters_routes
 from .routers import saved_sets as saved_sets_routes
 from .routers import desktop as desktop_routes
 from .routers import sequences as sequences_routes
@@ -284,6 +285,7 @@ app.include_router(plots_routes.router)
 app.include_router(sequences_routes.router)
 app.include_router(filtering_routes.router)
 app.include_router(saved_sets_routes.router)
+app.include_router(saved_filters_routes.router)
 app.include_router(bundles_routes.router)
 if settings.binderdash_desktop:
     app.include_router(desktop_routes.router)

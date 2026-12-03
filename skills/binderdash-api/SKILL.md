@@ -492,5 +492,8 @@ When the agent needs to persist user-facing edits the SPA also writes:
 | `POST /api/filtering/run`                        | Full filter→rank→diversity pipeline, saved as a Set|
 | `GET  /api/saved-sets`                           | List saved sets (`design_count` = diverse set size, `total_input` = pre-filter count) |
 | `GET  /api/saved-sets/{id}/designs`               | Full ranked table for a set, with `in_diverse_set` |
+| `POST /api/saved-sets`                           | Save an explicit `{name, design_keys}` selection, no filter recipe (max 500) |
+| `GET  /api/saved-filters`                        | List saved filter recipes, favourites first       |
+| `POST /api/saved-filters`                        | Save a reusable recipe: `{name, params}`, no run scope |
 
 For anything not covered here, **fetch `/openapi.json` and read the schema for the relevant route** before constructing a request - it's authoritative and always up to date. Server-side filtering/ranking/diversity-selection request/response shapes are documented in full in `docs/development/api.md`'s "Filtering, ranking, and diversity selection" section.

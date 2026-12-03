@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -351,6 +351,42 @@ class SavedSetDesignsResponse(BaseModel):
 
 class SavedSetRenameRequest(BaseModel):
     name: str
+
+
+class SavedFilter(BaseModel):
+    id: str
+    name: str
+    created_at: str
+    is_favorite: bool
+    # Opaque on purpose: a serialised FilteringRunRequest minus run_ids/name, owned by
+    # the frontend so the recipe shape can change without a backend release.
+    params: Dict[str, Any]
+
+
+class SavedFilterListResponse(BaseModel):
+    saved_filters: List[SavedFilter]
+
+
+class SavedFilterCreateRequest(BaseModel):
+    name: str
+    params: Dict[str, Any]
+
+
+class SavedFilterUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    is_favorite: Optional[bool] = None
+
+
+class SavedSetCreateRequest(BaseModel):
+    """Persist an explicit, hand-picked design list as a Saved Set.
+
+    The UI counterpart of the MCP ``saved_sets(action="create")`` call: no filter
+    recipe, just the keys. Lets a user cherry-pick across runs that each need
+    different filters, which a filter recipe cannot express.
+    """
+
+    name: str
+    design_keys: List[DesignKey]
 
 
 class FilteringRankRequest(BaseModel):

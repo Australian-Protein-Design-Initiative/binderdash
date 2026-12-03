@@ -218,8 +218,6 @@
         />
       </template>
     </Dialog>
-
-    <Toast />
   </div>
 </template>
 
@@ -234,7 +232,6 @@ import Dialog from 'primevue/dialog'
 import Tag from 'primevue/tag'
 import InputText from 'primevue/inputtext'
 import { useToast } from 'primevue/usetoast'
-import Toast from 'primevue/toast'
 import { useFolderStore } from '../stores'
 import type { Run } from '../types/store'
 import { runGroupKey } from '../utils/mergeRuns'

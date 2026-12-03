@@ -9,6 +9,7 @@ import { hydratePersistedState } from './persistence/hydrate'
 import PrimeVue from 'primevue/config'
 import Aura from '@primeuix/themes/aura'
 import ToastService from 'primevue/toastservice'
+import ConfirmationService from 'primevue/confirmationservice'
 import Toast from 'primevue/toast'
 import Password from 'primevue/password'
 import Tooltip from 'primevue/tooltip'
@@ -36,6 +37,8 @@ app.use(PrimeVue, {
 });
 
 app.use(ToastService)
+// Backs useConfirm() for destructive actions; <ConfirmDialog/> is mounted once in App.vue.
+app.use(ConfirmationService)
 
 app.directive('tooltip', Tooltip)
 

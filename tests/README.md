@@ -17,6 +17,21 @@ The `binderdash-workflow.spec.js` file contains the main test that automates the
 - **Design Navigation**: Tests navigation between different designs
 - **Filter Functionality**: Tests the filter panel and search functionality
 
+### Saved Sets and Saved Filters
+`saved-sets-and-filters.spec.js` covers (serially, in one describe):
+
+- **Save selection as Set** from the Designs tab through the Vue dialog (asserts no native `window.prompt`)
+- **Restore** a set (its run is selected and exactly its designs are ticked), and that the
+  funnel (Load filters) button is disabled on a selection-only set
+- **Add to current selection** (`+`) unions a second set rather than replacing; **Restore** replaces
+- **Delete** a Saved Set
+- **Saved Filters** on the Filtering tab: create, apply, rename, favourite (it then appears in
+  the Presets dropdown), delete
+
+It expects the example runs to be ingested already (as `design-bundle.spec.js` does). Saved sets
+and filters are global server state, so every object is named `e2e-pw-...` and the spec deletes
+all such objects before and after it runs.
+
 ## Running Tests
 
 ### Quick Start

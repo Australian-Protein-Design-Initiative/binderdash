@@ -119,6 +119,8 @@
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#saved-sets">Saved Sets</a>
     </li>
+    <li class="toctree-l3"><a class="reference internal" href="#saved-filters">Saved Filters</a>
+    </li>
     <li class="toctree-l3"><a class="reference internal" href="#download-bundles">Download bundles</a>
     </li>
     <li class="toctree-l3"><a class="reference internal" href="#administration">Administration</a>
@@ -824,6 +826,11 @@ curl -sS -H "Authorization: Bearer $BINDERDASH_TOKEN" "$BASE/api/runs"</code></p
 <td>List all saved sets</td>
 </tr>
 <tr>
+<td><code>POST</code></td>
+<td><code>/api/saved-sets</code></td>
+<td>Save an explicit <code>{name, design_keys}</code> selection as a set (no filter recipe; at most 500 designs)</td>
+</tr>
+<tr>
 <td><code>GET</code></td>
 <td><code>/api/saved-sets/{id}</code></td>
 <td>One saved set's metadata</td>
@@ -847,6 +854,40 @@ curl -sS -H "Authorization: Bearer $BINDERDASH_TOKEN" "$BASE/api/runs"</code></p
 <td><code>GET</code></td>
 <td><code>/api/saved-sets/{id}/download</code></td>
 <td>ZIP: the standard <a href="../download-bundles/">design bundle</a> containing ranked rows, structures, and the saved UI state</td>
+</tr>
+</tbody>
+</table>
+<p>A set records <em>which designs</em>, not a view of them. The UI restores one by selecting its members' runs and ticking those designs in the Designs table, so the rows you get back are the live cached designs rather than the set's stored metrics snapshot. The snapshot is still what <code>/designs</code> and <code>/download</code> return, so a set remains readable after its runs change.</p>
+<h3 id="saved-filters">Saved Filters<a class="headerlink" href="#saved-filters" title="Permanent link">&para;</a></h3>
+<p>A filter recipe saved on its own, with no designs attached: hard filters, target-contact groups, ranking metrics and mode, diversity budget and alpha, size buckets. <code>params</code> is a serialized <a href="#filtering">filtering run request</a> minus <code>run_ids</code> and <code>name</code>, so the same recipe applies to any run selection. Favourites appear in the Presets dropdown at the top of the Filtering tab.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/saved-filters</code></td>
+<td>List all saved filters, favourites first then newest first</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/saved-filters</code></td>
+<td>Create from <code>{name, params}</code></td>
+</tr>
+<tr>
+<td><code>PATCH</code></td>
+<td><code>/api/saved-filters/{id}</code></td>
+<td>Rename and/or set the favourite flag (<code>{name?, is_favorite?}</code>)</td>
+</tr>
+<tr>
+<td><code>DELETE</code></td>
+<td><code>/api/saved-filters/{id}</code></td>
+<td>Delete</td>
 </tr>
 </tbody>
 </table>

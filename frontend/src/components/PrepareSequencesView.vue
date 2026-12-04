@@ -1592,7 +1592,9 @@ async function downloadBundle(): Promise<void> {
       run_ids: Array.from(new Set(keys.map((k) => k.run_id))),
       label: exportDownloadStem(),
       session: buildSessionState(),
-      prepared: { ...buildPrepareState(), rows: buildPreparedRows() }
+      // Both order files regardless of the AA/nucleotide switch: the bundle is the
+      // archive of the whole order, not of what the table happened to be showing.
+      prepared: { ...buildPrepareState(), rows: buildPreparedRows(true) }
     })
     downloadBlob(blob, `${exportDownloadStem()}.zip`)
     toast.add({

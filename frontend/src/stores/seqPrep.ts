@@ -1454,7 +1454,13 @@ export const useSeqPrepStore = defineStore('seqPrep', () => {
         }
     }
 
-    const preparedRowsInternal = computed((): Omit<PreparedRow, 'short_name'>[] => {
+    /**
+     * Build the rows for the current settings. `dnaOn` is normally the AA/nucleotide
+     * switch; exports that carry both representations pass true to get the nucleotide
+     * construct while the table still shows amino acids. It never changes the amino
+     * acid sequence: post-stop padding already forces the DNA build when it applies.
+     */
+    const buildInternalRows = (dnaOn: boolean): Omit<PreparedRow, 'short_name'>[] => {
         const table = activeCodonTable.value
         const padRaw = postStopPadding.value.trim()
         const padTargetVal = postStopPadUpToNucleotideLength.value
@@ -1519,7 +1525,7 @@ export const useSeqPrepStore = defineStore('seqPrep', () => {
             )
 
             const needMainDnaForPad =
-                dnaMode.value || (usePostStopPadTarget && padRaw.length > 0)
+                dnaOn || (usePostStopPadTarget && padRaw.length > 0)
             let mainDna = ''
             let mainSegChunks: PreparedSegment[][] = []
             if (needMainDnaForPad) {
@@ -1595,7 +1601,7 @@ export const useSeqPrepStore = defineStore('seqPrep', () => {
             let segments_dna: PreparedSegment[] | null = null
             let prepared_dna: string | null = null
 
-            if (dnaMode.value) {
+            if (dnaOn) {
                 let dna = mainDna
                 const padSegChunks: PreparedSegment[][] = []
                 for (const chunk of paddingChunks) {
@@ -1663,6 +1669,20 @@ export const useSeqPrepStore = defineStore('seqPrep', () => {
                 warnings: warns
             }
         })
+    }
+
+    const preparedRowsInternal = computed(() => buildInternalRows(dnaMode.value))
+
+    /**
+     * prepared_dna for every row, whatever the AA/nucleotide switch shows, so a
+     * download can carry both representations. Lazy like any computed: nothing extra
+     * is built until an export reads it.
+     */
+    const preparedDnaByRowKey = computed((): Record<string, string> => {
+        const rows = dnaMode.value ? preparedRowsInternal.value : buildInternalRows(true)
+        const out: Record<string, string> = {}
+        for (const r of rows) if (r.prepared_dna) out[r.row_key] = r.prepared_dna
+        return out
     })
 
     const shortNameComputation = computed(() => {
@@ -2057,6 +2077,7 @@ export const useSeqPrepStore = defineStore('seqPrep', () => {
         inputDesigns,
         designsMissingSequence,
         preparedRows,
+        preparedDnaByRowKey,
         addPreset,
         addCustomTag,
         removeTag,

@@ -231,4 +231,56 @@ test.describe('Design bundle download', () => {
 
         fs.rmSync(tmpDir, { recursive: true, force: true });
     });
+
+    test('the Prepare Sequences bundle carries both order files while the table shows amino acids', async ({
+        page,
+    }) => {
+        await page.goto('/');
+        await selectRunAndTopDesigns(page, 2);
+
+        await page.getByRole('tab', { name: 'Prepare Sequences' }).click();
+        const panel = page.getByRole('tabpanel', { name: 'Prepare Sequences' });
+        // The length summary is the readiness signal: it only appears once constructs
+        // have been built for the designs in scope.
+        await expect(panel.locator('.ps-length-summary')).toContainText('sequence(s)', {
+            timeout: 60000,
+        });
+
+        // The switch stays on Amino acid: the bundle must carry the nucleotide order
+        // file regardless of what the table is showing.
+        await expect(panel.locator('.ps-toggle-active').first()).toHaveText('Amino acid');
+
+        // Downloads are gated on acknowledging every open warning.
+        for (const id of [
+            '#ps-warn-ack',
+            '#ps-tag-col-ack',
+            '#ps-start-met-ack',
+            '#ps-dna-stale-ack',
+        ]) {
+            const ack = page.locator(id);
+            if (await ack.count()) await ack.check();
+        }
+
+        const [download] = await Promise.all([
+            page.waitForEvent('download', { timeout: 120000 }),
+            page.getByRole('button', { name: 'Download Design Bundle (zip)' }).first().click(),
+        ]);
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bd-prep-bundle-'));
+        const zipPath = path.join(tmpDir, 'bundle.zip');
+        await download.saveAs(zipPath);
+
+        const folder = download.suggestedFilename().replace(/\.zip$/i, '');
+        const members = zipMembers(zipPath);
+        expect(members).toContain(`${folder}/constructs_twist_aa.csv`);
+        expect(members).toContain(`${folder}/constructs_twist_dna.csv`);
+
+        // Same constructs in both, with sequences in the alphabet each file promises.
+        const aa = zipRead(zipPath, `${folder}/constructs_twist_aa.csv`).trim().split('\n');
+        const dna = zipRead(zipPath, `${folder}/constructs_twist_dna.csv`).trim().split('\n');
+        expect(dna.length).toBe(aa.length);
+        expect(dna.length).toBeGreaterThan(1);
+        expect(dna[1].split(',')[1]).toMatch(/^[ACGT]+$/);
+
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
 });

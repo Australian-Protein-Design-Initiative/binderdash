@@ -103,10 +103,15 @@ export function buildPrepareState(): PrepareSequencesStateDto {
  *
  * Each row carries the seed that produced its DNA, so the run can be replayed
  * rather than only described.
+ *
+ * ``withDna`` fills in each row's nucleotide sequence even when the table is showing
+ * amino acids, so a bundle holds both the amino acid and the nucleotide order files
+ * whichever way the switch happens to be set.
  */
-export function buildPreparedRows(): Array<Record<string, any>> {
+export function buildPreparedRows(withDna = false): Array<Record<string, any>> {
     const seqPrep: any = useSeqPrepStore()
     const seeds: Record<string, number> = seqPrep.optimizedSeedsByDesign ?? {}
+    const dnaByRowKey: Record<string, string> = withDna ? seqPrep.preparedDnaByRowKey : {}
     return (seqPrep.preparedRows ?? []).map((row: any) => {
         const {
             segments_aa,
@@ -117,7 +122,8 @@ export function buildPreparedRows(): Array<Record<string, any>> {
             ...rest
         } = row
         const seed = seeds[row.design_id]
-        return plain(seed != null ? { ...rest, seed } : rest)
+        const dna = rest.prepared_dna ?? dnaByRowKey[row.row_key] ?? null
+        return plain({ ...rest, prepared_dna: dna, ...(seed != null ? { seed } : {}) })
     })
 }
 

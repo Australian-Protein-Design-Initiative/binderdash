@@ -857,8 +857,9 @@ def target_contacts_loaded(monkeypatch, designs_loaded):
     monkeypatch.setattr(
         tcs,
         "load_contact_data",
-        lambda run_ids: tcs.ContactData(
-            records=records, contexts={r: context(r) for r in run_ids}
+        lambda run_ids, keys=None: tcs.ContactData(
+            records={k: v for k, v in records.items() if keys is None or k in keys},
+            contexts={r: context(r) for r in run_ids},
         ),
     )
     yield

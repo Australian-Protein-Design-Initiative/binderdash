@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import polars as pl
 
@@ -398,12 +398,25 @@ class ContactData:
         return self.contexts.get(run_id)
 
 
-def load_contact_data(run_ids: List[str]) -> ContactData:
+def load_contact_data(
+    run_ids: List[str], keys: Optional[Set[str]] = None
+) -> ContactData:
+    """Cached records for the run scope, or only for ``keys`` when given.
+
+    Deserialising a record is the expensive part of evaluating a contact condition, so
+    a live filter edit passes the design keys that already clear the other filters
+    rather than paying for every design in the selected runs.
+    """
     repo = get_designs_repository()
     contexts = {run_id: get_run_context(run_id) for run_id in run_ids}
     records: Dict[str, Dict[str, ResidueContact]] = {}
-    for row in repo.list_target_contacts_for_runs(run_ids, PARAMS_KEY):
+    design_ids = (
+        sorted({k.split("\x1f")[1] for k in keys}) if keys is not None else None
+    )
+    for row in repo.list_target_contacts_for_runs(run_ids, PARAMS_KEY, design_ids):
         key = _design_key(row["run_id"], row["design_id"], row.get("source_path"))
+        if keys is not None and key not in keys:
+            continue
         records[key] = deserialise_record(row["contacts"]).contacts
     return ContactData(records=records, contexts=contexts)
 
@@ -546,18 +559,33 @@ class FilterInputs:
     warnings: List[str] = field(default_factory=list)
 
 
+# Boolean column marking designs a contact condition can actually be evaluated for.
+# Shares the ``__tc_`` prefix so it is stripped from API output like the condition
+# columns.
+HAS_RECORD_COLUMN = "__tc_has_record"
+
+
 def augment_with_target_contacts(
-    df: pl.DataFrame, groups: Sequence[TargetContactGroup], run_ids: List[str]
+    df: pl.DataFrame,
+    groups: Sequence[TargetContactGroup],
+    run_ids: List[str],
+    eligible_keys: Optional[Set[str]] = None,
 ) -> Tuple[pl.DataFrame, List[FilterSpec], Dict[str, str], List[str]]:
     """Append one boolean column per contact condition, plus the FilterSpecs selecting
     on them. Designs outside a group's run scope are set True (the group does not apply
     to them).
+
+    ``eligible_keys`` restricts the evaluation to designs that already clear the other
+    hard filters; the rest are set False, which they already were by virtue of failing
+    those filters. Only safe where the result is read through ``pass_filters`` or a
+    sequential cascade, not where ``num_filters_passed`` ranks designs that fail some
+    filters (see build_filter_inputs).
     """
     active = [g for g in groups if g.filters]
     if not active or df.is_empty():
         return df, [], {}, []
 
-    data = load_contact_data(run_ids)
+    data = load_contact_data(run_ids, eligible_keys)
     warnings: List[str] = []
     specs: List[FilterSpec] = []
     labels: Dict[str, str] = {}
@@ -570,6 +598,11 @@ def augment_with_target_contacts(
         ).iter_rows(named=True)
     ]
     run_id_col = df["run_id"].cast(pl.Utf8).to_list() if "run_id" in df.columns else []
+    # True where a condition could be evaluated at all: the design is outside every
+    # active group's scope (the conditions don't apply to it), or it has a cached
+    # record. No FilterSpec selects on it; callers read it to tell "fails the
+    # condition" from "never computed".
+    has_record = [True] * len(design_keys)
 
     for g_index, group in enumerate(active):
         scope_run_ids = set(group.run_ids) if group.run_ids else {
@@ -584,7 +617,12 @@ def augment_with_target_contacts(
 
         # A design with no cached record fails every condition, which is indistinguishable
         # from a threshold nobody meets unless we say so.
-        scoped = [i for i, rid in enumerate(run_id_col) if rid in scope_run_ids]
+        scoped = [
+            i
+            for i, rid in enumerate(run_id_col)
+            if rid in scope_run_ids
+            and (eligible_keys is None or design_keys[i] in eligible_keys)
+        ]
         uncomputed = sum(1 for i in scoped if design_keys[i] not in data.records)
         if uncomputed:
             warnings.append(
@@ -600,6 +638,9 @@ def augment_with_target_contacts(
                 if run_id not in scope_run_ids:
                     values.append(True)
                     continue
+                if eligible_keys is not None and key not in eligible_keys:
+                    values.append(False)
+                    continue
                 context = data.contexts.get(run_id)
                 if context is None or context.error:
                     values.append(False)
@@ -611,6 +652,11 @@ def augment_with_target_contacts(
             specs.append(FilterSpec(column=column, operator="equals", text_value="true"))
             labels[column] = describe_contact_filter(spec, group.label)
 
+        for i in scoped:
+            if design_keys[i] not in data.records:
+                has_record[i] = False
+
+    columns.append(pl.Series(HAS_RECORD_COLUMN, has_record, dtype=pl.Boolean))
     return df.with_columns(columns), specs, labels, warnings
 
 
@@ -620,7 +666,10 @@ def contact_filter_columns(df: pl.DataFrame) -> List[str]:
 
 def compute_profile(request: TargetContactProfileRequest) -> TargetContactProfileResponse:
     """Per-residue aggregate across a design set, for the viewer's colour map."""
-    data = load_contact_data(request.run_ids)
+    wanted: Optional[set] = None
+    if request.design_keys:
+        wanted = {_design_key(k.run_id, k.design_id, k.source_path) for k in request.design_keys}
+    data = load_contact_data(request.run_ids, wanted)
     contexts = [
         c for c in data.contexts.values()
         if not c.error and (not request.target_key or c.target_key == request.target_key)
@@ -635,10 +684,6 @@ def compute_profile(request: TargetContactProfileRequest) -> TargetContactProfil
     reference = contexts[0]
     apo_by_label = reference.apo_by_label
     resname_by_label = reference.resname_by_label
-
-    wanted: Optional[set] = None
-    if request.design_keys:
-        wanted = {_design_key(k.run_id, k.design_id, k.source_path) for k in request.design_keys}
 
     selected: List[Dict[str, ResidueContact]] = []
     for design in get_designs_for_run_ids(sorted(scope_run_ids)):

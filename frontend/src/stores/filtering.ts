@@ -106,6 +106,12 @@ export const useFilteringStore = defineStore('filtering', () => {
         running: false
     })
     const contactsComputeError = ref<string | null>(null)
+    // Compute scope: by default only the designs that clear the other hard filters get
+    // contact records, since computing is expensive and most of a run is filtered out.
+    const contactsComputeAllDesigns = ref(false)
+    // From the last apply: designs clearing the other filters that have no record yet,
+    // so the contact conditions drop them regardless of their actual contacts.
+    const uncomputedContacts = ref(0)
     // Fresh sessions (no persisted/loaded state) start with a single iptm@1.0 metric
     // rather than an empty list — see setRankingMetrics/RANKING_PRESETS for the
     // "iptm"/"BoltzGen" preset dropdown that can replace this.
@@ -236,6 +242,15 @@ export const useFilteringStore = defineStore('filtering', () => {
         targetCoverage.value.filter((c) => c.computed_designs < c.total_designs)
     )
     const hasUncomputedContacts = computed(() => runsMissingContacts.value.length > 0)
+    /**
+     * Contact conditions are set, but some designs that pass everything else have no
+     * record, so the conditions are judging an incomplete set. Clears once those
+     * designs are computed — which is why it is this, not overall coverage, that the
+     * UI flags: computing the filtered subset leaves coverage permanently partial.
+     */
+    const contactsNeedRecompute = computed(
+        () => activeTargetContactGroups.value.length > 0 && uncomputedContacts.value > 0
+    )
     const contactCoverageTotals = computed(() =>
         targetCoverage.value.reduce(
             (acc, c) => ({
@@ -442,6 +457,7 @@ export const useFilteringStore = defineStore('filtering', () => {
         if (!hasSelectedRuns.value || !hasActiveFilters.value) {
             // No runs, or no filters configured — nothing to narrow by; show everything.
             passingDesignKeys.value = null
+            uncomputedContacts.value = 0
             applyLoading.value = false
             return
         }
@@ -457,6 +473,7 @@ export const useFilteringStore = defineStore('filtering', () => {
             passingDesignKeys.value = new Set(
                 res.passing_keys.map((k) => buildDesignKey(k))
             )
+            uncomputedContacts.value = res.uncomputed_contacts ?? 0
         } catch (err) {
             if (seq !== applySeq) return
             applyError.value = err instanceof Error ? err.message : 'Failed to apply filters'
@@ -641,10 +658,28 @@ export const useFilteringStore = defineStore('filtering', () => {
      * advances and no single request runs long enough to time out. Sequential by
      * design: the backend already parallelises across a process pool internally.
      */
+    /**
+     * Design keys to compute contacts for: everything in scope, or (the default) only
+     * the designs passing the other hard filters. Contact conditions are deliberately
+     * left out of that query — a design with no record fails them all, so including
+     * them would narrow the set to the designs already computed.
+     */
+    const contactsComputeKeys = async (): Promise<DesignKeyDto[]> => {
+        if (contactsComputeAllDesigns.value || !activeFilters.value.length) {
+            return designKeysForActiveRuns()
+        }
+        const res = await filteringApi.apply({
+            run_ids: activeRunIds.value,
+            filters: activeFilters.value,
+            target_contact_groups: []
+        })
+        return res.passing_keys
+    }
+
     const computeTargetContacts = async (designKeys?: DesignKeyDto[]) => {
         if (!hasSelectedRuns.value) return
         contactsComputeError.value = null
-        const keys = designKeys?.length ? designKeys : designKeysForActiveRuns()
+        const keys = designKeys?.length ? designKeys : await contactsComputeKeys()
         const batches: DesignKeyDto[][] = []
         if (keys.length) {
             for (let i = 0; i < keys.length; i += CONTACTS_BATCH_SIZE) {
@@ -1308,6 +1343,8 @@ export const useFilteringStore = defineStore('filtering', () => {
         targetsLoading,
         targetsError,
         contactsComputeProgress,
+        contactsComputeAllDesigns,
+        uncomputedContacts,
         contactsComputeError,
         rankingMode,
         rankingMetrics,
@@ -1352,6 +1389,7 @@ export const useFilteringStore = defineStore('filtering', () => {
         isTargetInScope,
         runsMissingContacts,
         hasUncomputedContacts,
+        contactsNeedRecompute,
         contactCoverageTotals,
         rankingMetricWarnings,
         canCreateSavedSet,

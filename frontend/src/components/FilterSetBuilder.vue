@@ -528,7 +528,12 @@ const alphaLogSlider = computed<number>({
       </Message>
     </Panel>
 
-    <Panel v-if="filteringStore.hasSelectedRuns" header="2. Target contacts" class="fsb-panel">
+    <Panel
+      v-if="filteringStore.hasSelectedRuns"
+      header="2. Target contacts"
+      class="fsb-panel"
+      :class="{ 'fsb-panel--needs-recompute': filteringStore.contactsNeedRecompute }"
+    >
       <TargetContactFilters />
     </Panel>
 
@@ -898,6 +903,18 @@ const alphaLogSlider = computed<number>({
   display: flex;
   flex-direction: column;
   gap: 1rem;
+}
+
+/* Contact conditions are judging an incomplete set until the designs that pass the
+   other filters have records; TargetContactFilters spells out the count. */
+.fsb-panel--needs-recompute {
+  border: 1px solid #d32f2f;
+  border-radius: 6px;
+}
+
+.fsb-panel--needs-recompute :deep(.p-panel-header) {
+  background: #fdecea;
+  color: #b71c1c;
 }
 
 .fsb-panel {

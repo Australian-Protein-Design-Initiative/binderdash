@@ -11,6 +11,7 @@ import pytest
 from backend.filtering.schemas import TargetContactFilterSpec, TargetContactGroup
 from backend.filtering.target_contacts import ResidueContact
 from backend.filtering.target_contacts_service import (
+    HAS_RECORD_COLUMN,
     RunContext,
     _design_key,
     augment_with_target_contacts,
@@ -201,9 +202,14 @@ class TestAugmentWithTargetContacts:
 
         state = {"contexts": {}, "records": {}}
 
-        def fake_load(run_ids):
+        def fake_load(run_ids, keys=None):
+            state["seen_keys"] = keys
             return svc.ContactData(
-                records={k: v for k, v in state["records"].items()},
+                records={
+                    k: v
+                    for k, v in state["records"].items()
+                    if keys is None or k in keys
+                },
                 contexts={k: v for k, v in state["contexts"].items() if k in run_ids},
             )
 
@@ -302,6 +308,58 @@ class TestAugmentWithTargetContacts:
         out, _specs, _labels, _warnings = augment_with_target_contacts(df, groups, ["run-1", "run-2"])
 
         assert out["__tc_0_0"].to_list() == [False, True]
+
+    def test_missing_record_is_marked_separately_from_failing(self, patched):
+        """The red "needs recompute" banner hangs off this column: d2 has no record, so
+        it fails the condition for a reason the user can fix."""
+        patched["contexts"] = {"run-1": _context()}
+        patched["records"] = {_design_key("run-1", "d1"): {"A166": _contact(d_heavy=4.0)}}
+        df = _designs_frame(
+            [
+                {"run_id": "run-1", "design_id": "d1", "source_path": None},
+                {"run_id": "run-1", "design_id": "d2", "source_path": None},
+            ]
+        )
+        groups = [TargetContactGroup(target_key="tk-1", filters=[_spec()])]
+
+        out, specs, _labels, _warnings = augment_with_target_contacts(df, groups, ["run-1"])
+
+        assert out["__tc_0_0"].to_list() == [True, False]
+        assert out[HAS_RECORD_COLUMN].to_list() == [True, False]
+        # No FilterSpec selects on it, so it cannot narrow the result set itself.
+        assert all(s.column != HAS_RECORD_COLUMN for s in specs)
+
+        from backend.filtering.service import _uncomputed_contacts
+        from backend.filtering.engine import apply_hard_filters
+
+        assert _uncomputed_contacts(apply_hard_filters(out, specs), []) == 1
+
+    def test_eligible_keys_restrict_what_is_loaded_and_evaluated(self, patched):
+        """The live-filter path only pays for designs that clear the other filters."""
+        patched["contexts"] = {"run-1": _context()}
+        patched["records"] = {
+            _design_key("run-1", "d1"): {"A166": _contact(d_heavy=4.0)},
+            _design_key("run-1", "d2"): {"A166": _contact(d_heavy=4.0)},
+        }
+        df = _designs_frame(
+            [
+                {"run_id": "run-1", "design_id": "d1", "source_path": None},
+                {"run_id": "run-1", "design_id": "d2", "source_path": None},
+            ]
+        )
+        groups = [TargetContactGroup(target_key="tk-1", filters=[_spec()])]
+        eligible = {_design_key("run-1", "d1")}
+
+        out, _specs, _labels, warnings = augment_with_target_contacts(
+            df, groups, ["run-1"], eligible
+        )
+
+        # d2 satisfies the condition but was already excluded, so it is not evaluated.
+        assert out["__tc_0_0"].to_list() == [True, False]
+        assert patched["seen_keys"] == eligible
+        # ...and it is not counted as needing a recompute either.
+        assert out[HAS_RECORD_COLUMN].to_list() == [True, True]
+        assert warnings == []
 
     def test_no_groups_leaves_the_frame_untouched(self, patched):
         df = _designs_frame([{"run_id": "run-1", "design_id": "d1", "source_path": None}])

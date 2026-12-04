@@ -958,6 +958,9 @@ export interface FilteringApplyResponseDto {
     total_designs: number
     passing_keys: DesignKeyDto[]
     final_passing: number
+    /** Designs clearing every non-contact filter that have no computed contact record,
+     * so the contact conditions exclude them whatever their values would be. */
+    uncomputed_contacts: number
 }
 
 export interface FilteringRankRequestDto {

@@ -187,9 +187,13 @@ class DesignsRepository(Protocol):
         ...
 
     def list_target_contacts_for_runs(
-        self, run_ids: List[str], params_key: str
+        self, run_ids: List[str], params_key: str, design_ids: Optional[List[str]] = None
     ) -> List[Dict[str, Any]]:
-        """Every cached contact record for these runs, for filtering and profiling."""
+        """Cached contact records for these runs, for filtering and profiling.
+
+        ``design_ids`` narrows the read to those designs, which is what keeps a live
+        filter edit from deserialising every record in the run scope.
+        """
         ...
 
     def count_target_contacts_by_run(

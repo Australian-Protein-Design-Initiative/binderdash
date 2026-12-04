@@ -168,7 +168,7 @@ class NoopDesignsRepository:
         return 0
 
     def list_target_contacts_for_runs(
-        self, run_ids: List[str], params_key: str
+        self, run_ids: List[str], params_key: str, design_ids: Optional[List[str]] = None
     ) -> List[Dict[str, Any]]:
         return []
 

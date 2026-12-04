@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue'
 import Button from 'primevue/button'
+import Checkbox from 'primevue/checkbox'
 import InputNumber from 'primevue/inputnumber'
 import Message from 'primevue/message'
 import MultiSelect from 'primevue/multiselect'
@@ -153,6 +154,15 @@ watch(
         :disabled="computeRunning || !filteringStore.hasSelectedRuns"
         @click="handleCompute"
       />
+      <label
+        class="tcf-scope"
+        v-tooltip.top="
+          'Off: compute only the designs passing the filters above, which is much faster. On: compute every design in the selected runs, so later filter changes need no recompute.'
+        "
+      >
+        <Checkbox v-model="filteringStore.contactsComputeAllDesigns" binary input-id="tcf-all" />
+        <span>All designs in selected runs</span>
+      </label>
       <div v-if="computeRunning" class="tcf-progress-wrap">
         <ProgressBar :value="computeProgress" class="tcf-progress" />
         <span class="tcf-progress-label">{{ computeProgressLabel }}</span>
@@ -164,7 +174,18 @@ watch(
     </div>
 
     <Message
-      v-if="filteringStore.hasUncomputedContacts && !computeRunning"
+      v-if="filteringStore.contactsNeedRecompute && !computeRunning"
+      severity="error"
+      :closable="false"
+      class="tcf-message"
+    >
+      {{ filteringStore.uncomputedContacts.toLocaleString() }} design(s) pass the other
+      filters but have no computed target contacts, so they fail every condition below
+      and are missing from the result. Compute target contacts again to include them.
+    </Message>
+
+    <Message
+      v-else-if="filteringStore.hasUncomputedContacts && !computeRunning"
       severity="warn"
       :closable="false"
       class="tcf-message"
@@ -400,6 +421,13 @@ watch(
   font-size: 0.8rem;
   color: #6c757d;
   white-space: nowrap;
+}
+
+.tcf-scope {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
 }
 
 .tcf-coverage__moving {

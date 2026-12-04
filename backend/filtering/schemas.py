@@ -318,6 +318,10 @@ class FilteringApplyResponse(BaseModel):
     total_designs: int
     passing_keys: List[DesignKey]
     final_passing: int
+    # Designs that pass every non-contact filter but have no cached target-contact
+    # record, so the contact conditions cannot be evaluated for them and they are
+    # excluded regardless of how they would score. 0 when no contact condition is set.
+    uncomputed_contacts: int = 0
 
 
 

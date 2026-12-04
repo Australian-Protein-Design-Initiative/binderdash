@@ -169,7 +169,12 @@ class TestFilteringApply:
         cache_mod.designs_cache.clear()
         resp = api_client.post("/api/filtering/apply", json={"run_ids": ["missing"], "filters": []})
         assert resp.status_code == 200, resp.text
-        assert resp.json() == {"total_designs": 0, "passing_keys": [], "final_passing": 0}
+        assert resp.json() == {
+            "total_designs": 0,
+            "passing_keys": [],
+            "final_passing": 0,
+            "uncomputed_contacts": 0,
+        }
 
 
 class TestFilteringRank:

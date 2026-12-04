@@ -1571,34 +1571,55 @@ class SqliteDesignsRepository:
         return len(rows)
 
     def list_target_contacts_for_runs(
-        self, run_ids: List[str], params_key: str
+        self, run_ids: List[str], params_key: str, design_ids: Optional[List[str]] = None
     ) -> List[Dict[str, Any]]:
-        """Every cached record for the given runs, for the filter/profile read path."""
+        """Cached records for the given runs, for the filter/profile read path.
+
+        ``design_ids`` restricts the read; it is matched on its own rather than as part
+        of a (run_id, design_id) pair, so a design id shared between two runs in scope
+        can over-select. Callers key the results themselves, so that is harmless.
+        """
         if not run_ids:
             return []
-        placeholders = ",".join("?" for _ in run_ids)
+        if design_ids is not None and not design_ids:
+            return []
+        run_placeholders = ",".join("?" for _ in run_ids)
+        sql = f"""
+            SELECT run_id, design_id, source_path, structure_filename,
+                   binder_chains, target_chains, contacts_json
+            FROM binderdash_target_contacts_cache
+            WHERE params_key = ? AND run_id IN ({run_placeholders})
+        """
+        # One query per chunk of ids, under SQLite's bound-parameter limit.
+        id_chunks: List[Optional[List[str]]] = [None]
+        if design_ids is not None:
+            unique_ids = list(dict.fromkeys(design_ids))
+            id_chunks = [unique_ids[i : i + 500] for i in range(0, len(unique_ids), 500)]
+
+        rows: List[Dict[str, Any]] = []
         with self._lock:
-            cur = self._get_conn().execute(
-                f"""
-                SELECT run_id, design_id, source_path, structure_filename,
-                       binder_chains, target_chains, contacts_json
-                FROM binderdash_target_contacts_cache
-                WHERE params_key = ? AND run_id IN ({placeholders})
-                """,
-                (params_key, *run_ids),
-            )
-            return [
-                {
-                    "run_id": row["run_id"],
-                    "design_id": row["design_id"],
-                    "source_path": row["source_path"] or None,
-                    "structure_filename": row["structure_filename"],
-                    "binder_chains": row["binder_chains"],
-                    "target_chains": row["target_chains"],
-                    "contacts": json.loads(row["contacts_json"]),
-                }
-                for row in cur.fetchall()
-            ]
+            conn = self._get_conn()
+            for chunk in id_chunks:
+                if chunk is None:
+                    cur = conn.execute(sql, (params_key, *run_ids))
+                else:
+                    cur = conn.execute(
+                        f"{sql} AND design_id IN ({','.join('?' for _ in chunk)})",
+                        (params_key, *run_ids, *chunk),
+                    )
+                rows.extend(
+                    {
+                        "run_id": row["run_id"],
+                        "design_id": row["design_id"],
+                        "source_path": row["source_path"] or None,
+                        "structure_filename": row["structure_filename"],
+                        "binder_chains": row["binder_chains"],
+                        "target_chains": row["target_chains"],
+                        "contacts": json.loads(row["contacts_json"]),
+                    }
+                    for row in cur.fetchall()
+                )
+        return rows
 
     def count_target_contacts_by_run(
         self, run_ids: List[str], params_key: str

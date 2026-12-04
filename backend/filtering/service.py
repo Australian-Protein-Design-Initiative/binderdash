@@ -31,7 +31,11 @@ from .metrics import (
     higher_is_better,
     is_excluded_metric_column,
 )
-from .target_contacts_service import augment_with_target_contacts
+from .target_contacts_service import (
+    HAS_RECORD_COLUMN,
+    _design_key as _contacts_design_key,
+    augment_with_target_contacts,
+)
 from .schemas import (
     USER_ANNOTATION_COLUMNS,
     ColumnInfo,
@@ -131,17 +135,38 @@ class FilterInputs:
     warnings: List[str] = dc_field(default_factory=list)
 
 
+def _keys_passing(df: pl.DataFrame, filters: List[FilterSpec]) -> Set[str]:
+    """Design keys clearing ``filters``, in target_contacts_service's key format."""
+    passing = apply_hard_filters(df, filters).filter(pl.col("pass_filters"))
+    return {
+        _contacts_design_key(row["run_id"], row["design_id"], row.get("source_path"))
+        for row in passing.select(
+            [c for c in ("run_id", "design_id", "source_path") if c in passing.columns]
+        ).iter_rows(named=True)
+    }
+
+
 def build_filter_inputs(
     run_ids: List[str],
     filters: List[FilterSpec],
     target_contact_groups: Optional[List[TargetContactGroup]] = None,
     columns: Optional[Set[str]] = None,
+    contacts_subset_only: bool = False,
 ) -> FilterInputs:
+    """Assemble the designs frame and the full filter list for a request.
+
+    ``contacts_subset_only`` evaluates the target-contact conditions for just the
+    designs that clear the ordinary filters, which is much cheaper (no record is
+    deserialised for a design already excluded) and gives the same answer wherever the
+    result is read through ``pass_filters`` or a sequential cascade. The ranking paths
+    leave it off: they rank failing designs too, by how many filters each passed.
+    """
     df = build_designs_dataframe(run_ids, columns)
     if df.is_empty() or not target_contact_groups:
         return FilterInputs(df=df, specs=list(filters))
+    eligible = _keys_passing(df, filters) if contacts_subset_only else None
     df, contact_specs, labels, warnings = augment_with_target_contacts(
-        df, target_contact_groups, run_ids
+        df, target_contact_groups, run_ids, eligible
     )
     return FilterInputs(
         df=df, specs=[*filters, *contact_specs], labels=labels, warnings=warnings
@@ -286,6 +311,7 @@ def compute_preview(request: FilteringPreviewRequest) -> FilteringPreviewRespons
         request.filters,
         request.target_contact_groups,
         columns=_referenced_columns(request.filters),
+        contacts_subset_only=True,
     )
     df = inputs.df
     total = df.height
@@ -318,6 +344,7 @@ def compute_apply(request: FilteringApplyRequest) -> FilteringApplyResponse:
         request.filters,
         request.target_contact_groups,
         columns=_referenced_columns(request.filters),
+        contacts_subset_only=True,
     )
     df = inputs.df
     if df.is_empty():
@@ -334,8 +361,30 @@ def compute_apply(request: FilteringApplyRequest) -> FilteringApplyResponse:
         for row in passing.iter_rows(named=True)
     ]
     return FilteringApplyResponse(
-        total_designs=df.height, passing_keys=keys, final_passing=len(keys)
+        total_designs=df.height,
+        passing_keys=keys,
+        final_passing=len(keys),
+        uncomputed_contacts=_uncomputed_contacts(filtered, request.filters),
     )
+
+
+def _uncomputed_contacts(filtered: pl.DataFrame, filters: List[FilterSpec]) -> int:
+    """How many designs clear the non-contact filters but have no contact record.
+
+    Contacts are computed for the filter-passing subset by default, so a later filter
+    edit can widen the subset past what was computed. Those designs silently fail every
+    contact condition (see augment_with_target_contacts), which is what this count lets
+    the UI flag.
+    """
+    if HAS_RECORD_COLUMN not in filtered.columns:
+        return 0
+    pass_cols = [
+        f"pass_{spec.column}_filter"
+        for spec in filters
+        if f"pass_{spec.column}_filter" in filtered.columns
+    ]
+    mask = pl.all_horizontal([pl.col(c) for c in pass_cols]) if pass_cols else pl.lit(True)
+    return filtered.filter(mask & ~pl.col(HAS_RECORD_COLUMN)).height
 
 
 def _pick_tiebreak_column(df: pl.DataFrame) -> Optional[str]:

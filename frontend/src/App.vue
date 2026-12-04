@@ -279,16 +279,16 @@ const shouldShowLoading = computed(() => {
                 <span>Prepare Sequences</span>
               </span>
             </Tab>
-            <Tab value="select-runs" :pt="tabNavGroupSecondaryPt">
-              <span class="binderdash-tab-label">
-                <i class="pi pi-list-check" aria-hidden="true" />
-                <span>Select Runs</span>
-              </span>
-            </Tab>
-            <Tab value="saved-sets">
+            <Tab value="saved-sets" :pt="tabNavGroupSecondaryPt">
               <span class="binderdash-tab-label">
                 <i class="pi pi-bookmark" aria-hidden="true" />
                 <span>Saved Sets</span>
+              </span>
+            </Tab>
+            <Tab value="select-runs">
+              <span class="binderdash-tab-label">
+                <i class="pi pi-list-check" aria-hidden="true" />
+                <span>Select Runs</span>
               </span>
             </Tab>
             <Tab value="ingest">
@@ -545,7 +545,7 @@ p, span, div, label, input, textarea, select, button, a, h1, h2, h3, h4, h5, h6 
   box-sizing: border-box !important;
 }
 
-/* [Designs, Plots, Prepare] | [Select Runs, Ingest] — only on Select Runs */
+/* [Designs, Plots, Prepare] | [Saved Sets, Select Runs, Ingest] - only on Saved Sets */
 .app-main .binderdash-main-tabs .p-tab.tab-nav-group-secondary {
   margin-left: auto !important;
   padding-left: 1rem !important;
